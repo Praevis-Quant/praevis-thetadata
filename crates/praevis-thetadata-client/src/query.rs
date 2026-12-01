@@ -19,6 +19,9 @@ use tokio::{
     time::{Instant, timeout_at},
 };
 
+mod retry;
+pub use retry::RetryPolicy;
+
 /// When a stream emits a batch. The first rows are emitted as soon as their
 /// message arrives, so time to first row is the service's first-message time.
 #[derive(Debug, Clone)]
@@ -63,8 +66,8 @@ impl BatchPolicy {
 /// including any wait for an in-process stream slot
 /// ([`EodPolicy::concurrent_streams`](crate::EodPolicy)), and ends when its
 /// stream ends. In a job, each part has its own budget, from the moment the
-/// job starts it. The library never retries and applies no account-wide
-/// scheduling or rate limit (ADR-0021).
+/// job starts it. Query streams and jobs do not retry or apply account-wide
+/// scheduling or rate limits (ADR-0021).
 #[derive(Debug, Clone, Default)]
 #[non_exhaustive]
 pub struct RequestOptions {
@@ -147,16 +150,24 @@ impl ThetaClient {
     ) -> Result<QueryStream, QueryError> {
         budgets(&self.config)?;
         options.validate()?;
-        let RequestOptions {
-            batch,
-            timeout,
-            idle_timeout,
-            ..
-        } = options;
         // The budget, if any, starts now: in-process admission waits count.
-        let timeout = timeout.or(self.config.request_timeout);
+        let timeout = options.timeout.or(self.config.request_timeout);
         let deadline = deadline_after(timeout)?;
-        let idle = idle_timeout
+        self.query_attempt(request, options, timeout, deadline, None)
+            .await
+    }
+
+    async fn query_attempt<E: Endpoint>(
+        &self,
+        request: &E,
+        options: RequestOptions,
+        timeout: Option<Duration>,
+        deadline: Instant,
+        attempt: Option<framing::RetryAttempt>,
+    ) -> Result<QueryStream, QueryError> {
+        let batch = options.batch;
+        let idle = options
+            .idle_timeout
             .or(self.config.idle_timeout)
             .unwrap_or(NO_LIMIT);
         let pool = self.eod_pool.clone();
@@ -182,7 +193,9 @@ impl ThetaClient {
             .with_column_kinds(E::COLUMNS);
         // One attempt: a busy answer (RESOURCE_EXHAUSTED) is `Busy`, never
         // retried here (ADR-0021).
-        let (inner, failure, stream_lease) = self.open(request, timeout, deadline, &pool).await?;
+        let (inner, failure, stream_lease) = self
+            .open(request, timeout, deadline, &pool, attempt)
+            .await?;
         Ok(QueryStream {
             inner: Some(inner),
             decoder: Some(Box::new(decoder)),
@@ -206,6 +219,7 @@ impl ThetaClient {
         timeout: Option<Duration>,
         deadline: Instant,
         pool: &crate::eod::Pool,
+        attempt: Option<framing::RetryAttempt>,
     ) -> Result<
         (
             tonic::Streaming<Vec<u8>>,
@@ -222,7 +236,7 @@ impl ThetaClient {
         let mut grpc_request =
             tonic::Request::new(E::request(self.query_info(), request.to_query()));
         set_grpc_timeout(&mut grpc_request, timeout, deadline);
-        let failure = framing::Failure::default();
+        let failure = framing::Failure::new(attempt);
         // Item 8, option 2a: the body assembles each message and parks it here.
         let parked = framing::ParkedFrame::default();
         let limit = decode.encoded_bytes + 1024;

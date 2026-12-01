@@ -14,7 +14,7 @@ import os
 from typing import Any
 
 from . import _native
-from ._native import Batch, BatchIterator, OutputFailed, QueryFailed, SessionEnded, ThetaDataError, __version__
+from ._native import Batch, BatchIterator, OutputFailed, QueryFailed, RetryPolicy, SessionEnded, ThetaDataError, __version__
 from ._vendor import VendorMethods
 
 __all__ = [
@@ -25,6 +25,7 @@ __all__ = [
     "QueryFailed",
     "SessionEnded",
     "Result",
+    "RetryPolicy",
     "ThetaDataError",
     "VendorMethods",
     "__version__",
@@ -51,6 +52,11 @@ class Result:
     @property
     def num_rows(self) -> int:
         return self._table.num_rows
+
+    @property
+    def attempts(self) -> int | None:
+        """Requests submitted to the transport, when a retry policy was supplied."""
+        return self._table.attempts
 
     @property
     def column_names(self) -> list[str]:
@@ -219,6 +225,7 @@ class Client(VendorMethods):
         timeout: float | None = None,
         idle_timeout: float | None = None,
         concurrency: int | None = None,
+        retry_policy: RetryPolicy | None = None,
         **params: Any,
     ) -> Result:
         """Run ``endpoint`` (a vendor name such as ``"stock_history_eod"``, or
@@ -229,10 +236,15 @@ class Client(VendorMethods):
         ``timeout`` (seconds per request, or per part with ``plan``; none
         unless set), ``idle_timeout`` (seconds between messages; none unless
         set) and ``concurrency`` (with ``plan``: parts running at once, 1 to
-        64, default ``default_concurrency``)."""
+        64, default ``default_concurrency``).
+
+        ``retry_policy`` opts into bounded retries for an unplanned
+        ``option_history_quote`` or ``stock_history_eod`` call that receives
+        gRPC CANCELLED before response data. The result or query exception
+        then exposes ``attempts``. By default no retries are attempted."""
         return Result(self._native.query(
             endpoint, plan=plan, timeout=timeout, idle_timeout=idle_timeout,
-            concurrency=concurrency, **params
+            concurrency=concurrency, retry_policy=retry_policy, **params
         ))
 
     def batches(

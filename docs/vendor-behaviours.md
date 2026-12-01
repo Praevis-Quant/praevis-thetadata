@@ -3,7 +3,7 @@
 These observations concern ThetaData's historical gRPC service. A dated
 observation describes the tested request and client version. It does not
 establish a rule for every symbol, date, interval, or server. The error
-classification and opt-in retry below are proposals for review.
+classification and opt-in retry below describe the unreleased client.
 
 ## Observations
 
@@ -46,34 +46,30 @@ No vendor code was executed for this review. A controlled loopback check
 using the pinned PC baseline can confirm actual status propagation and
 count server invocations before and after headers or a response batch.
 It would need approval and would use fake authentication and no actual
-ThetaData endpoint or credentials. The implementation proposals below
-do not depend on running a live comparison.
+ThetaData endpoint or credentials. The client-side implementation was
+tested against synthetic services.
 
 ## Divergence table
 
-Defaults below describe the affected behaviour. The proposal keeps
-existing Praevis defaults and exception types. Existing contract
-differences remain visible in the [compatibility table](user-guide.md#compatibility-with-the-vendor-python-package).
+Praevis retains its existing defaults and exception types. Other contract
+differences are listed in the [compatibility table](user-guide.md#compatibility-with-the-vendor-python-package).
 
 | Feature | Vendor default | Our default | Opt-in |
 | --- | --- | --- | --- |
-| Terminal `CANCELLED`, `INTERNAL`, or `INVALID_ARGUMENT` | Propagates `grpc.RpcError`. One wrapper call, with no application-level replay. | Propagates `QueryFailed` with the remote code. No application-level replay. | Proposed bounded retry for eligible `CANCELLED` only. |
-| Error scope | gRPC status via `RpcError.code()`. No scope attribute. | Existing exception type and `(kind, detail, grpc_code)` args. Proposal adds diagnostic `scope`. | None. Classification does not select a retry or initiate login. |
+| Terminal `CANCELLED`, `INTERNAL`, or `INVALID_ARGUMENT` | Propagates `grpc.RpcError`. One wrapper call, with no application-level replay. | Propagates `QueryFailed` with the remote code. No application-level replay. | Bounded retry for eligible `CANCELLED` only. |
+| Error scope | gRPC status via `RpcError.code()`. No scope attribute. | Existing exception type and `(kind, detail, grpc_code)` args. Adds diagnostic `scope`. | None. Classification does not select a retry or initiate login. |
 | Expired session | Propagates `UNAUTHENTICATED`. No automatic login. | Raises `SessionEnded`, a `QueryFailed`. No automatic login. | Both provide `existing_authorized_client` for explicit sharing. |
 | Aggregate request rejected | Returns the error for the supplied interval. | Surfaces the error without falling back to ticks or a different interval. | Caller explicitly issues a separate tick request. |
 | Historical data revisions | Returns the service's current response. | Returns the service's response for that call. | Caller can compare or replace versioned extracts explicitly. |
-| Request planning (existing difference) | Sends the request as supplied. | Vendor-named wrappers default to `plan=True` and may split requests. | `plan=False` sends the request as supplied. The retry proposal does not alter planning defaults. |
+| Request planning (existing difference) | Sends the request as supplied. | Vendor-named wrappers default to `plan=True` and may split requests. | `plan=False` sends the request as supplied. The opt-in retry requires `plan=False`. |
 
-## Proposal for review
+## Error classification
 
-### Error classification
+Errors raised by the client carry diagnostic `scope` metadata on
+`QueryFailed` and its `SessionEnded` subclass. The classes, inheritance, `args` and messages
+are preserved.
 
-Add a `scope` attribute to query exceptions without changing
-their classes, inheritance, `args`, status codes, or messages. Derive it
-from the structured status and keep it independent of scheduling decisions.
-The initial conservative mapping is:
-
-| Status available on the exception | Proposed scope | Meaning |
+| Status available on the exception | Scope | Meaning |
 | --- | --- | --- |
 | `InvalidArgument`, `OutOfRange`, `FailedPrecondition` | `request` | This request or its prerequisites failed. The classification makes no claim about which parameter or service-side condition caused it. |
 | `Unauthenticated` | `session` | Authentication failed for this call. The status does not prove a second login caused it. |
@@ -81,39 +77,48 @@ The initial conservative mapping is:
 | Other codes or no code, including `Cancelled`, `Internal`, and local cancellation | `unknown` | The status gives insufficient evidence for a retry decision. |
 
 In particular, `SessionEnded` keeps its current shape. A local
-cancellation still has its existing kind and no gRPC code. Test the
-classification and existing exception contract with synthetic statuses
-before and during streaming. [Python error adapter](../crates/praevis-thetadata-py/src/lib.rs)
+cancellation still has its existing kind and no gRPC code. Synthetic tests
+cover the classification and existing exception contract. [Python error adapter](../crates/praevis-thetadata-py/src/lib.rs)
 [Native status mapping](../crates/praevis-thetadata-client/src/framing.rs)
 
-### Explicit retry for an idempotent read
+## Explicit retry for an idempotent read
 
-Keep the policy absent by default. For a first implementation, expose it
-only on the enhanced collected `query` API with `plan=False`, for explicitly
-supported idempotent historical reads. The vendor-named methods, streaming
-`batches`, planned jobs and `to_parquet` retain their existing paths. This
-keeps the retry unit one RPC and keeps attempt metadata off dataframes.
+A policy is optional on the enhanced, collected `query()` with
+`plan=False`. It supports `option_history_quote` and `stock_history_eod`.
+Vendor-named methods, streaming `batches()`, planned jobs and
+`to_parquet()` have no retry policy.
 
-- Retry only an eligible gRPC `Cancelled` response before any response
-  message arrives. Never retry caller cancellation, cancellation of
-  ambiguous origin, a terminal status after data has arrived, or
-  `Internal`, `InvalidArgument` or `Unauthenticated`. Confirm that the
-  transport can distinguish the eligible case before implementing it.
-- Require explicit finite attempt and time bounds. Count the first try
-  as attempt one. Backoff must respect cancellation and the same overall
-  deadline. Retry the same request using the same authorized session.
-  There is no login, request rewrite, tick fallback, or default retry.
-- Expose the number of RPC attempts on the enhanced result and on failure
-  under the opt-in policy. Keep `QueryFailed.args` intact and return the
-  final error using its current class and code. A retry repeats a read
-  and can consume quota or return a newer vendor revision.
-- Use loopback tests that count calls: the default makes one attempt,
-  approved pre-data cancellation can retry, and partial data, local
-  cancellation, ineligible codes and deadline exhaustion never trigger
-  another call. Verify attempt counts on success and terminal failure
-  and that two attempts cannot produce duplicate rows.
+```python
+import praevis_thetadata as pt
 
-[ADR-0021](adr/0021-per-call-library.md) records the existing per-call
-contract. Review the classification and the optional retry separately
-before opening either implementation PR. Confirm eligible endpoints,
-transport provenance and attempt-reporting API at that review.
+policy = pt.RetryPolicy(max_attempts=2, timeout=30, backoff=0.1)
+try:
+    result = client.query(
+        "option_history_quote", symbol="AAPL", expiration="*",
+        date="2022-03-31", interval="5m", plan=False, retry_policy=policy,
+    )
+    print(result.attempts)
+except pt.QueryFailed as error:
+    print(error.scope, error.attempts, error.args[2])
+    raise
+```
+
+Only an explicit gRPC `CANCELLED` in server headers or trailers, before
+any response bytes, can trigger a retry. A local cancellation or transport
+failure that only looks like `CANCELLED` remains terminal. Any response
+data, even a zero-row message, makes the request ineligible for replay.
+`INTERNAL`, `INVALID_ARGUMENT` and `UNAUTHENTICATED` remain terminal.
+
+The attempt bound includes the initial call. All attempts, admission
+and backoff share one deadline, limited by the shorter of the policy's
+`timeout` and the effective query timeout if set. If the backoff would
+extend beyond that deadline, the last error is returned. Backoff defaults
+to 0.1 seconds when a policy is supplied. The retry sends the same read
+with the same session. A repeated read can consume quota or return a
+newer vendor revision.
+
+With a policy, `Result.attempts` and `QueryFailed.attempts` count requests
+submitted to the transport, including the first. They can be zero when a
+query fails before submission. Without a policy, `Result.attempts` is
+`None` and exceptions have no attempt attribute.
+[Per-call policy](adr/0021-per-call-library.md)

@@ -81,16 +81,19 @@ pub enum Fault {
     Busy,
     /// The first answer waits 1.5 s, then one message of two rows.
     Delayed,
+    /// The first call returns CANCELLED before data, then later calls succeed.
+    CancelledFirst,
 }
 
 impl Fault {
-    /// `partial`, `slow`, `busy` or `delayed`.
+    /// Parse a scripted fault name.
     pub fn parse(name: &str) -> Option<Self> {
         match name {
             "partial" => Some(Self::Partial),
             "slow" => Some(Self::Slow),
             "busy" => Some(Self::Busy),
             "delayed" => Some(Self::Delayed),
+            "cancelled-first" => Some(Self::CancelledFirst),
             _ => None,
         }
     }
@@ -512,7 +515,11 @@ impl Service {
         timeout: Option<String>,
         params: Params,
     ) -> Result<tonic::Response<Responses>, Status> {
-        self.requests.lock().expect("requests").push(rpc.to_owned());
+        let call = {
+            let mut requests = self.requests.lock().expect("requests");
+            requests.push(rpc.to_owned());
+            requests.len()
+        };
         if let Some(script) = &self.config.script {
             return fixture::serve(
                 script,
@@ -552,6 +559,15 @@ impl Service {
         let mut guard = None;
         let (messages, delay, wait, end): (Vec<Item>, _, _, _) = match self.config.fault {
             Some(Fault::Busy) => return Err(Status::resource_exhausted("emulator: busy")),
+            Some(Fault::CancelledFirst) if call == 1 => {
+                return Err(Status::cancelled("emulator: cancelled before data"));
+            }
+            Some(Fault::CancelledFirst) => (
+                vec![Ok(response(&table(&columns, 0, 2), false))],
+                Duration::ZERO,
+                Duration::ZERO,
+                None,
+            ),
             Some(Fault::Partial) => (
                 vec![
                     Ok(response(&table(&columns, 0, 2), false)),

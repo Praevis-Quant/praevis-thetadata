@@ -18,7 +18,7 @@ use praevis_thetadata_auth::{AuthClient, AuthConfig, Credentials, Environment};
 use praevis_thetadata_client::endpoints::Endpoint;
 use praevis_thetadata_client::{
     ClientConfig, JobStream, ParquetOutputError, QueryError, QueryStream, RequestOptions,
-    ThetaClient, plan as plan_parts,
+    RetryPolicy, ThetaClient, plan as plan_parts,
 };
 use pyo3::create_exception;
 use pyo3::exceptions::{PyException, PyStopIteration, PyTypeError, PyValueError};
@@ -88,6 +88,10 @@ fn kind(error: QueryError) -> &'static str {
 /// `QueryFailed(kind, detail, grpc_code)`: the gRPC code name (for example
 /// `"Unauthenticated"`) for remote statuses, otherwise `None`.
 fn query_error(error: QueryError) -> PyErr {
+    query_error_with_attempts(error, None)
+}
+
+fn query_error_with_attempts(error: QueryError, attempts: Option<u32>) -> PyErr {
     let code = match error {
         QueryError::Remote(code) => Some(format!("{code:?}")),
         QueryError::SessionEnded => Some("Unauthenticated".to_owned()),
@@ -95,10 +99,20 @@ fn query_error(error: QueryError) -> PyErr {
         _ => None,
     };
     let args = (kind(error), error.to_string(), code);
-    match error {
+    let exception = match error {
         QueryError::SessionEnded => SessionEnded::new_err(args),
         _ => QueryFailed::new_err(args),
-    }
+    };
+    Python::attach(|py| {
+        let value = exception.value(py);
+        // Keep the original exception even if an instance attribute cannot
+        // be attached, for example if allocation fails.
+        let _ = value.setattr("scope", error.scope());
+        if let Some(attempts) = attempts {
+            let _ = value.setattr("attempts", attempts);
+        }
+    });
+    exception
 }
 fn output_error(error: ParquetOutputError) -> PyErr {
     match error {
@@ -184,6 +198,7 @@ struct Collect<'a, 'py> {
     client: &'a ThetaClient,
     plan: bool,
     options: RequestOptions,
+    retry_policy: Option<RetryPolicy>,
 }
 impl Runner for Collect<'_, '_> {
     type Output = Table;
@@ -194,6 +209,21 @@ impl Runner for Collect<'_, '_> {
         let client = self.client.clone();
         let plan = self.plan;
         let options = self.options;
+        if let Some(policy) = self.retry_policy {
+            if plan || !RetryPolicy::supports(E::RPC) {
+                return Err(PyValueError::new_err(
+                    "retry_policy requires plan=False and option_history_quote or stock_history_eod",
+                ));
+            }
+            let (batches, attempts) = self.py.detach(move || {
+                runtime().block_on(client.collect_with_retry(&request, options, policy))
+            });
+            let batches =
+                batches.map_err(|error| query_error_with_attempts(error, Some(attempts)))?;
+            let mut table = Table::new(batches);
+            table.attempts = Some(attempts);
+            return Ok(table);
+        }
         let batches = self
             .py
             .detach(move || {
@@ -420,7 +450,7 @@ impl Client {
     /// Run `endpoint` (a vendor name such as `stock_history_eod`, or an RPC
     /// name) and return the whole result. With `plan`, long ranges are split
     /// by date and merged in order.
-    #[pyo3(signature = (endpoint, *, plan = true, timeout = None, idle_timeout = None, concurrency = None, **kwargs))]
+    #[pyo3(signature = (endpoint, *, plan = true, timeout = None, idle_timeout = None, concurrency = None, retry_policy = None, **kwargs))]
     #[allow(clippy::too_many_arguments)]
     fn query(
         &self,
@@ -430,6 +460,7 @@ impl Client {
         timeout: Option<f64>,
         idle_timeout: Option<f64>,
         concurrency: Option<usize>,
+        retry_policy: Option<PyRef<'_, PyRetryPolicy>>,
         kwargs: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<Table> {
         let runner = Collect {
@@ -437,6 +468,7 @@ impl Client {
             client: &self.inner,
             plan,
             options: request_options(timeout, idle_timeout, concurrency)?,
+            retry_policy: retry_policy.map(|policy| policy.0),
         };
         dispatch(endpoint, Kwargs::new(kwargs), runner)
     }
@@ -519,6 +551,29 @@ fn endpoints() -> Vec<(&'static str, &'static str)> {
         .collect()
 }
 
+/// Explicit bounds for retrying a pre-data gRPC cancellation on a historical read.
+#[pyclass(name = "RetryPolicy", module = "praevis_thetadata._native", frozen)]
+struct PyRetryPolicy(RetryPolicy);
+
+#[pymethods]
+impl PyRetryPolicy {
+    #[new]
+    #[pyo3(signature = (*, max_attempts, timeout, backoff = 0.1))]
+    fn new(max_attempts: u32, timeout: f64, backoff: f64) -> PyResult<Self> {
+        let timeout = Duration::try_from_secs_f64(timeout)
+            .map_err(|_| PyValueError::new_err("timeout: expected finite positive seconds"))?;
+        let backoff = Duration::try_from_secs_f64(backoff)
+            .map_err(|_| PyValueError::new_err("backoff: expected finite non-negative seconds"))?;
+        RetryPolicy::new(max_attempts, timeout, backoff)
+            .map(Self)
+            .map_err(|_| {
+                PyValueError::new_err(
+                    "expected a positive attempt count and a finite positive timeout",
+                )
+            })
+    }
+}
+
 /// A whole result: Arrow record batches with one schema. Implements the
 /// Arrow PyCapsule stream interface, so `pyarrow.table(t)`,
 /// `polars.DataFrame(t)` and friends import it without copying.
@@ -526,13 +581,18 @@ fn endpoints() -> Vec<(&'static str, &'static str)> {
 struct Table {
     batches: Vec<RecordBatch>,
     schema: SchemaRef,
+    attempts: Option<u32>,
 }
 impl Table {
     fn new(batches: Vec<RecordBatch>) -> Self {
         let schema = batches
             .first()
             .map_or_else(|| Arc::new(Schema::empty()), RecordBatch::schema);
-        Self { batches, schema }
+        Self {
+            batches,
+            schema,
+            attempts: None,
+        }
     }
 }
 
@@ -549,6 +609,10 @@ fn stream_capsule<'py>(
 
 #[pymethods]
 impl Table {
+    #[getter]
+    fn attempts(&self) -> Option<u32> {
+        self.attempts
+    }
     #[getter]
     fn num_rows(&self) -> usize {
         self.batches.iter().map(RecordBatch::num_rows).sum()
@@ -885,6 +949,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("OutputFailed", m.py().get_type::<OutputFailed>())?;
     m.add("SessionEnded", m.py().get_type::<SessionEnded>())?;
     m.add_class::<Client>()?;
+    m.add_class::<PyRetryPolicy>()?;
     m.add_class::<Table>()?;
     m.add_class::<Batch>()?;
     m.add_class::<BatchIterator>()?;

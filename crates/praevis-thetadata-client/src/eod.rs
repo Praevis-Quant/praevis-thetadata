@@ -61,6 +61,21 @@ pub enum QueryError {
     #[error("query resource limit: {0}")]
     Resource(&'static str),
 }
+
+impl QueryError {
+    /// Diagnostic scope from the status code, independent of retry policy.
+    pub fn scope(self) -> &'static str {
+        use tonic::Code;
+        match self {
+            Self::Remote(Code::InvalidArgument | Code::OutOfRange | Code::FailedPrecondition) => {
+                "request"
+            }
+            Self::SessionEnded | Self::Remote(Code::Unauthenticated) => "session",
+            Self::Remote(Code::Unavailable) => "transient",
+            _ => "unknown",
+        }
+    }
+}
 /// The stock EOD name of [`QueryError`], kept during the alpha.
 pub type EodError = QueryError;
 

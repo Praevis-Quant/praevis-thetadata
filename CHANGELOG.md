@@ -19,6 +19,13 @@ tracked in [the protocol manifest](crates/praevis-thetadata-proto/schema/manifes
 
 ## [Unreleased]
 
+### Added
+
+- Python query errors expose diagnostic `scope` metadata. Collected,
+  unplanned option quote and stock EOD reads can opt into bounded retries
+  for gRPC cancellation before any response data, with attempt counts.
+  Retry defaults to off. See [Vendor behaviours](docs/vendor-behaviours.md).
+
 ### Fixed
 
 - **A job's timeout now covers the strike list request its plan makes**

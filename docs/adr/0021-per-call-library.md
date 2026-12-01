@@ -88,3 +88,11 @@ in the shared data service.
 - [Performance plan: Python library parallelism](../architecture/performance-plan.md)
   (the vendor has no scheduler, retry, rate limiter or concurrency).
 - [ROADMAP: the shared data service](../ROADMAP.md#out-of-scope-a-shared-data-service-for-many-consumers).
+
+## Addendum (2026-12-01): explicit retry for collected historical reads
+
+The [approved vendor behaviour design](../vendor-behaviours.md#explicit-retry-for-an-idempotent-read)
+adds an optional retry policy for two unplanned, collected historical
+reads. The policy applies only to a received gRPC cancellation before
+any response data. The default still sends one attempt. Session recovery,
+planning, streaming, and busy errors retain their existing behaviour.
