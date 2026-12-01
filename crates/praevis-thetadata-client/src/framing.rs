@@ -39,10 +39,20 @@ const EMPTY_FRAME: [u8; 5] = [0; 5];
 pub(crate) use crate::envelope::ParkedFrame;
 
 #[derive(Clone, Default)]
-pub(crate) struct Failure(Arc<AtomicU8>);
+pub(crate) struct Failure {
+    kind: Arc<AtomicU8>,
+    attempt: Option<RetryAttempt>,
+}
 impl Failure {
+    pub(crate) fn new(attempt: Option<RetryAttempt>) -> Self {
+        Self {
+            kind: Arc::default(),
+            attempt,
+        }
+    }
+
     pub(crate) fn classify(&self, status: Status) -> EodError {
-        match self.0.load(Ordering::Relaxed) {
+        match self.kind.load(Ordering::Relaxed) {
             1 => EodError::Resource("envelope bytes"),
             2 => EodError::Decode,
             3 => EodError::Unsupported,
@@ -51,6 +61,37 @@ impl Failure {
             _ if status.code() == tonic::Code::ResourceExhausted => EodError::Busy,
             _ => EodError::Remote(status.code()),
         }
+    }
+}
+
+/// Observations for an explicitly retriable call. Only a status received in
+/// HTTP headers or trailers counts, never a status synthesized by tonic.
+#[derive(Clone, Default)]
+pub(crate) struct RetryAttempt(Arc<AtomicU8>);
+
+const SUBMITTED: u8 = 1;
+const HTTP_OK: u8 = 2;
+const RESPONSE_DATA: u8 = 4;
+const WIRE_CANCELLED: u8 = 8;
+
+impl RetryAttempt {
+    fn mark(&self, flag: u8) {
+        self.0.fetch_or(flag, Ordering::Relaxed);
+    }
+
+    fn status(&self, headers: &http::HeaderMap) {
+        let mut codes = headers.get_all("grpc-status").iter();
+        if codes.next().is_some_and(|code| code.as_bytes() == b"1") && codes.next().is_none() {
+            self.mark(WIRE_CANCELLED);
+        }
+    }
+
+    pub(crate) fn submitted(&self) -> bool {
+        self.0.load(Ordering::Relaxed) & SUBMITTED != 0
+    }
+
+    pub(crate) fn cancelled_before_data(&self) -> bool {
+        self.0.load(Ordering::Relaxed) == (SUBMITTED | HTTP_OK | WIRE_CANCELLED)
     }
 }
 
@@ -69,14 +110,25 @@ impl Service<http::Request<Body>> for GuardedChannel {
         self.channel.poll_ready(cx)
     }
     fn call(&mut self, request: http::Request<Body>) -> Self::Future {
+        if let Some(attempt) = &self.failure.attempt {
+            attempt.mark(SUBMITTED);
+        }
         let future = self.channel.call(request);
         let limit = self.limit;
         let failure = self.failure.clone();
         let parked = self.parked.clone();
         Box::pin(async move {
-            Ok(future
-                .await?
-                .map(|inner| GuardedBody::new(inner, limit, failure, parked)))
+            let response = future.await?;
+            if let Some(attempt) = &failure.attempt
+                && response.status() == http::StatusCode::OK
+            {
+                attempt.mark(HTTP_OK);
+                // An immediate gRPC status comes in a trailers-only response.
+                if http_body::Body::is_end_stream(response.body()) {
+                    attempt.status(response.headers());
+                }
+            }
+            Ok(response.map(|inner| GuardedBody::new(inner, limit, failure, parked)))
         })
     }
 }
@@ -110,7 +162,7 @@ impl GuardedBody {
         }
     }
     fn reject(&mut self, kind: u8) -> Poll<Option<Result<Frame<Bytes>, Status>>> {
-        self.failure.0.store(kind, Ordering::Relaxed);
+        self.failure.kind.store(kind, Ordering::Relaxed);
         self.ended = true;
         self.pending = Bytes::new();
         self.message = None;
@@ -185,10 +237,20 @@ impl http_body::Body for GuardedBody {
             match ready!(Pin::new(&mut self.inner).poll_frame(cx)) {
                 Some(Ok(frame)) => match frame.into_data() {
                     Ok(data) if data.is_empty() => continue,
-                    Ok(data) => self.pending = data,
+                    Ok(data) => {
+                        if let Some(attempt) = &self.failure.attempt {
+                            attempt.mark(RESPONSE_DATA);
+                        }
+                        self.pending = data;
+                    }
                     Err(frame) => {
                         if self.header_len != 0 || self.remaining != 0 {
                             return self.reject(2);
+                        }
+                        if let (Some(attempt), Some(trailers)) =
+                            (&self.failure.attempt, frame.trailers_ref())
+                        {
+                            attempt.status(trailers);
                         }
                         self.ended = true;
                         return Poll::Ready(Some(Ok(frame)));
@@ -273,6 +335,7 @@ mod tests {
     enum Item {
         Data(Bytes),
         Trailers(http::HeaderMap),
+        Error(Status),
     }
     struct Chunks(VecDeque<Item>);
     impl http_body::Body for Chunks {
@@ -282,11 +345,10 @@ mod tests {
             mut self: Pin<&mut Self>,
             _: &mut Context<'_>,
         ) -> Poll<Option<Result<Frame<Bytes>, Status>>> {
-            Poll::Ready(self.0.pop_front().map(|item| {
-                Ok(match item {
-                    Item::Data(bytes) => Frame::data(bytes),
-                    Item::Trailers(map) => Frame::trailers(map),
-                })
+            Poll::Ready(self.0.pop_front().map(|item| match item {
+                Item::Data(bytes) => Ok(Frame::data(bytes)),
+                Item::Trailers(map) => Ok(Frame::trailers(map)),
+                Item::Error(status) => Err(status),
             }))
         }
     }
@@ -341,7 +403,7 @@ mod tests {
             );
             // Exact allocations: capacity equals length.
             assert!(messages.iter().all(|m| m.capacity() == m.len()));
-            assert_eq!(body.failure.0.load(Ordering::Relaxed), 0);
+            assert_eq!(body.failure.kind.load(Ordering::Relaxed), 0);
         }
         // One byte per transport chunk: headers split across five chunks.
         let mut body = guard(
@@ -352,6 +414,26 @@ mod tests {
             read(&mut body).await.0,
             vec![vec![1, 2, 3], vec![], vec![42]]
         );
+    }
+
+    #[tokio::test]
+    async fn transport_cancellation_and_incomplete_frames_are_not_retryable() {
+        let mut trailers = http::HeaderMap::new();
+        trailers.insert("grpc-status", http::HeaderValue::from_static("1"));
+        for items in [
+            vec![Item::Error(Status::cancelled("synthetic transport reset"))],
+            vec![
+                Item::Data(Bytes::from_static(&[0, 0, 0])),
+                Item::Trailers(trailers),
+            ],
+        ] {
+            let mut body = body_of(items, 3);
+            let attempt = RetryAttempt::default();
+            attempt.mark(SUBMITTED | HTTP_OK);
+            body.failure.attempt = Some(attempt.clone());
+            assert!(read(&mut body).await.1.is_some());
+            assert!(!attempt.cancelled_before_data());
+        }
     }
 
     #[tokio::test]

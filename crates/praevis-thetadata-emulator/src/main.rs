@@ -2,7 +2,7 @@
 //! (ADR-0022).
 //!
 //! ```text
-//! praevis-thetadata-emulator [--profile free|options-pro] [--fault partial|slow|busy|delayed]
+//! praevis-thetadata-emulator [--profile free|options-pro] [--fault partial|slow|busy|delayed|cancelled-first]
 //!     [--time-scale F] [--recorded-sizes on] [--concurrency documented|observed]
 //! ```
 //!
@@ -14,7 +14,7 @@ use praevis_thetadata_emulator::{Concurrency, Config, Emulator, Fault, Profile};
 use std::io::{BufRead, Write};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: praevis-thetadata-emulator [--profile free|options-pro] [--fault partial|slow|busy|delayed] [--time-scale F] [--recorded-sizes on] [--concurrency documented|observed]";
+const USAGE: &str = "usage: praevis-thetadata-emulator [--profile free|options-pro] [--fault partial|slow|busy|delayed|cancelled-first] [--time-scale F] [--recorded-sizes on] [--concurrency documented|observed]";
 
 fn main() -> ExitCode {
     let mut config = Config::default();

@@ -59,6 +59,12 @@ timeouts for every call, the vendor-named methods included. Calls are not
 coordinated with each other, so several at once can exceed the plan. A busy
 account raises `QueryFailed` with kind `"busy"`; it is not retried.
 
+`QueryFailed.scope` classifies an error as `request`, `session`,
+`transient` or `unknown`. An optional `RetryPolicy` on unplanned, collected
+historical reads handles explicit pre-data cancellation within a shared
+deadline and an attempt bound. See [Vendor behaviours](../../docs/vendor-behaviours.md)
+for eligible endpoints and how to read attempt counts.
+
 `to_parquet` streams results to disk. Footer metadata grows with the number
 of row groups. Decimal (price) columns omit min/max statistics by default.
 Set `decimal_statistics=True` to enable price filter pushdown. Parquet 60.2

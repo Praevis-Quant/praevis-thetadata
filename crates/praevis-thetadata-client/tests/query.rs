@@ -7,7 +7,7 @@ mod support;
 use praevis_thetadata_client::arrow_array::RecordBatch;
 use praevis_thetadata_client::arrow_schema::DataType;
 use praevis_thetadata_client::{
-    BatchPolicy, ClientConfig, QueryError, RequestOptions, ThetaClient, endpoints,
+    BatchPolicy, ClientConfig, QueryError, RequestOptions, RetryPolicy, ThetaClient, endpoints,
 };
 use praevis_thetadata_proto::endpoints::{
     self as wire, DataTable, DataValue, DataValueList, data_value::DataType as Wire,
@@ -83,6 +83,205 @@ fn script(messages: Vec<Result<wire::ResponseData, tonic::Status>>) -> Script {
         messages,
         ..Default::default()
     }
+}
+
+#[test]
+fn error_scope_covers_all_grpc_codes_and_local_errors() {
+    use tonic::Code;
+    for (code, scope) in [
+        (Code::Ok, "unknown"),
+        (Code::Cancelled, "unknown"),
+        (Code::Unknown, "unknown"),
+        (Code::InvalidArgument, "request"),
+        (Code::DeadlineExceeded, "unknown"),
+        (Code::NotFound, "unknown"),
+        (Code::AlreadyExists, "unknown"),
+        (Code::PermissionDenied, "unknown"),
+        (Code::ResourceExhausted, "unknown"),
+        (Code::FailedPrecondition, "request"),
+        (Code::Aborted, "unknown"),
+        (Code::OutOfRange, "request"),
+        (Code::Unimplemented, "unknown"),
+        (Code::Internal, "unknown"),
+        (Code::Unavailable, "transient"),
+        (Code::DataLoss, "unknown"),
+        (Code::Unauthenticated, "session"),
+    ] {
+        assert_eq!(QueryError::Remote(code).scope(), scope, "{code:?}");
+    }
+    assert_eq!(QueryError::SessionEnded.scope(), "session");
+    for error in [
+        QueryError::Input,
+        QueryError::Configuration,
+        QueryError::Connection,
+        QueryError::Deadline,
+        QueryError::Idle,
+        QueryError::Cancelled,
+        QueryError::NoData,
+        QueryError::Busy,
+        QueryError::Decode,
+        QueryError::Schema,
+        QueryError::Unsupported,
+        QueryError::Resource("synthetic"),
+    ] {
+        assert_eq!(error.scope(), "unknown", "{error:?}");
+    }
+}
+
+fn retry_policy(attempts: u32) -> RetryPolicy {
+    RetryPolicy::new(attempts, Duration::from_secs(5), Duration::ZERO).unwrap()
+}
+
+#[tokio::test]
+async fn retry_replays_the_same_request_only_when_explicitly_enabled() {
+    let script = Script {
+        initial_error: Some(tonic::Status::cancelled("synthetic")),
+        fail_first: 1,
+        messages: vec![Ok(two_rows(0))],
+        ..Default::default()
+    };
+    let default_fixture = Fixture::start(script.clone());
+    let default_client = connect(&default_fixture, ClientConfig::default()).await;
+    assert!(matches!(
+        default_client.query(&request()).await,
+        Err(QueryError::Remote(tonic::Code::Cancelled))
+    ));
+    assert_eq!(default_fixture.requests.lock().unwrap().len(), 1);
+
+    let fixture = Fixture::start(script);
+    let client = connect(&fixture, ClientConfig::default()).await;
+    let (result, attempts) = client
+        .collect_with_retry(&request(), RequestOptions::default(), retry_policy(2))
+        .await;
+    assert_eq!(attempts, 2);
+    let rows: usize = result.unwrap().iter().map(RecordBatch::num_rows).sum();
+    assert_eq!(rows, 2);
+    let calls = fixture.requests.lock().unwrap();
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[0], calls[1], "same query and authorization");
+}
+
+#[tokio::test]
+async fn retry_cap_applies_to_cancellation_trailers_before_data() {
+    let fixture = Fixture::start(script(vec![Err(tonic::Status::cancelled("synthetic"))]));
+    let client = connect(&fixture, ClientConfig::default()).await;
+    let (result, attempts) = client
+        .collect_with_retry(&request(), RequestOptions::default(), retry_policy(3))
+        .await;
+    assert_eq!(
+        result.unwrap_err(),
+        QueryError::Remote(tonic::Code::Cancelled)
+    );
+    assert_eq!(attempts, 3);
+    assert_eq!(fixture.requests.lock().unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn response_data_prevents_retry_even_when_no_rows_were_emitted() {
+    for response in [two_rows(0), rows(&["n"], vec![])] {
+        let fixture = Fixture::start(script(vec![
+            Ok(response),
+            Err(tonic::Status::cancelled("synthetic")),
+        ]));
+        let client = connect(&fixture, ClientConfig::default()).await;
+        let (result, attempts) = client
+            .collect_with_retry(&request(), RequestOptions::default(), retry_policy(3))
+            .await;
+        assert_eq!(
+            result.unwrap_err(),
+            QueryError::Remote(tonic::Code::Cancelled)
+        );
+        assert_eq!(attempts, 1);
+        assert_eq!(fixture.requests.lock().unwrap().len(), 1);
+    }
+}
+
+#[tokio::test]
+async fn other_statuses_are_terminal_and_nonhistorical_reads_are_ineligible() {
+    use tonic::{Code, Status};
+    for (code, expected) in [
+        (Code::Internal, QueryError::Remote(Code::Internal)),
+        (
+            Code::InvalidArgument,
+            QueryError::Remote(Code::InvalidArgument),
+        ),
+        (Code::Unavailable, QueryError::Remote(Code::Unavailable)),
+        (Code::Unauthenticated, QueryError::SessionEnded),
+        (Code::ResourceExhausted, QueryError::Busy),
+    ] {
+        let fixture = Fixture::start(Script {
+            initial_error: Some(Status::new(code, "synthetic")),
+            ..Default::default()
+        });
+        let client = connect(&fixture, ClientConfig::default()).await;
+        let (result, attempts) = client
+            .collect_with_retry(&request(), RequestOptions::default(), retry_policy(3))
+            .await;
+        assert_eq!(result.unwrap_err(), expected);
+        assert_eq!(attempts, 1);
+        assert_eq!(fixture.requests.lock().unwrap().len(), 1);
+    }
+    let fixture = Fixture::start(Script {
+        other: Some(std::sync::Arc::new(|_, _| {
+            panic!("ineligible RPC reached the server")
+        })),
+        ..Default::default()
+    });
+    let client = connect(&fixture, ClientConfig::default()).await;
+    let (result, attempts) = client
+        .collect_with_retry(
+            &endpoints::StockListSymbols::new(),
+            RequestOptions::default(),
+            retry_policy(3),
+        )
+        .await;
+    assert_eq!(result.unwrap_err(), QueryError::Configuration);
+    assert_eq!(attempts, 0);
+}
+
+#[tokio::test]
+async fn shared_deadline_can_prevent_another_attempt() {
+    let fixture = Fixture::start(Script {
+        initial_error: Some(tonic::Status::cancelled("synthetic")),
+        ..Default::default()
+    });
+    let client = connect(&fixture, ClientConfig::default()).await;
+    let policy = RetryPolicy::new(3, Duration::from_secs(15), Duration::from_secs(10)).unwrap();
+    let options = RequestOptions::default().with_timeout(Some(Duration::from_secs(5)));
+    let (result, attempts) = client.collect_with_retry(&request(), options, policy).await;
+    assert_eq!(
+        result.unwrap_err(),
+        QueryError::Remote(tonic::Code::Cancelled)
+    );
+    assert_eq!(attempts, 1);
+    assert_eq!(fixture.requests.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn cancelling_the_collection_stops_retries() {
+    let fixture = Fixture::start(Script {
+        initial_error: Some(tonic::Status::cancelled("synthetic")),
+        ..Default::default()
+    });
+    let client = connect(&fixture, ClientConfig::default()).await;
+    let backoff = Duration::from_secs(1);
+    let policy = RetryPolicy::new(3, Duration::from_secs(10), backoff).unwrap();
+    let task = tokio::spawn(async move {
+        client
+            .collect_with_retry(&request(), RequestOptions::default(), policy)
+            .await
+    });
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while fixture.requests.lock().unwrap().is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    task.abort();
+    assert!(task.await.unwrap_err().is_cancelled());
+    tokio::time::sleep(backoff).await;
+    assert_eq!(fixture.requests.lock().unwrap().len(), 1);
 }
 
 #[tokio::test]
