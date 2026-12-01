@@ -95,6 +95,9 @@ peaks of 103-182 MiB over 7 live runs).
 
 ## Compatibility with the vendor Python package
 
+For dated service observations, including bar rejections, request errors
+and session expiry, see [Vendor behaviours](vendor-behaviours.md).
+
 **The same:**
 - **Methods:** all 83 vendor `ThetaClient` methods, with the vendor 1.0.18
   names, argument order and defaults (one held back: `option_history_ohlc`'s
