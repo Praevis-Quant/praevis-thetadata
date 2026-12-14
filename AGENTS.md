@@ -397,6 +397,24 @@ service compatibility.
   (`git ls-files --eol` showing `i/crlf` or `i/mixed`). Do not rewrite the roadmap's verbatim review block,
   its table, or its historical citations.
 
+## AWS resource use
+
+Follow the controller's [AWS consumer rules](https://github.com/datopsis/aws-infrastructure/blob/main/docs/CONSUMER-AWS-RULES.md).
+Route resource contract requests through the Coordinator using the controller's
+template. Keep AWS-related tools as reviewed artifacts with invented fixtures and
+fake-CLI tests. AWS credentials, resource changes and live AWS operations stay
+with Joey's approved owner-controlled executor. Use opaque handles in prompts,
+Git and artifacts. Keep AWS identifiers, secrets, signed URLs and private or
+licensed data out of them.
+
+Linux SSH and Windows remote access are for guest testing only. Each host
+requires explicit approval of key custody, guest privileges, connectivity,
+allowed tests and the lease. Guest access grants no AWS authority, exposes no
+instance role and uses no cloud-held keys. No test host is currently approved.
+
+S3 inputs are intended to be immutable. Enforcement remains unverified.
+No second copy is required for now. Do not create backups or replication.
+
 ## Performance work
 
 Performance is the leading optimization objective within correctness, security,
