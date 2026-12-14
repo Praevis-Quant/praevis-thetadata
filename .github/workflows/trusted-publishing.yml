@@ -101,7 +101,7 @@ jobs:
         run: cd "$RUNNER_TEMP/dist" && sha256sum --check --strict SHA256SUMS
       # The toolchain that packaged the attested crates, not today's stable:
       # the approval can come after a new Rust release.
-      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # Untagged upstream commit
         with:
           toolchain: ${{ needs.build.outputs.rust-version }}
       # Before anything is published: packaged here, every crate is
@@ -165,7 +165,7 @@ jobs:
           path: ${{ runner.temp }}/dist
       - name: The artifacts are the ones checksummed
         run: cd "$RUNNER_TEMP/dist" && sha256sum --check --strict SHA256SUMS
-      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # Untagged upstream commit
         with:
           toolchain: ${{ needs.build.outputs.rust-version }}
       - name: The toolchain publishing would use
