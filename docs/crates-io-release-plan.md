@@ -16,6 +16,27 @@ artifacts. Nothing is published by hand, and no tokens are used. `0.1.3`,
 published on 2026-11-16, is the first release through it; `0.1.4`
 followed on 2026-11-19 and `0.1.5` on 2026-11-22.
 
+## 0.1.6 publication checklist
+
+Joey approved preparing 0.1.6 and proceeding through the environment
+approval sequence. The release covers the 0.1.5 review fixes, diagnostic
+error scope and opt-in retry, dependency security refreshes and the updated
+release pipeline. See the [release notes](releases/v0.1.6.md).
+
+1. The maintainer merges release prep after CI passes. Confirm CI and the
+   upstream monitor are green on `main`.
+2. The maintainer runs the pre-release live check with
+   `scripts/live/run.sh --part anytime` and dispatches a Trusted publishing
+   dry run on `main`. Confirm the dry run and its publish path check pass.
+3. Joey checks the changelog date against the tag date. If the date slips,
+   the maintainer merges the one-line changelog correction before tagging.
+4. Joey pushes the annotated `v0.1.6` tag on the checked commit and
+   approves `crates-io`. After crate verification passes, Joey approves
+   `pypi`. See the [release procedure](releasing.md).
+5. After publication, use the native-runner Verify publication results
+   and proof artifacts to write the publication record for all seven
+   crates, eight wheels and 35 GitHub release assets.
+
 ## Publication record: 0.1.5
 
 **Published 2026-11-22 by the release workflow:** run

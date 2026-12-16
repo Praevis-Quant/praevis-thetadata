@@ -19,6 +19,8 @@ tracked in [the protocol manifest](crates/praevis-thetadata-proto/schema/manifes
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-17
+
 ### Added
 
 - Python query errors expose diagnostic `scope` metadata. Collected,
@@ -119,13 +121,37 @@ tracked in [the protocol manifest](crates/praevis-thetadata-proto/schema/manifes
   `pip install`. The proof is uploaded per target, and publication records
   cite it ([releasing](docs/releasing.md)).
 
-### Dependencies
+### Security and dependencies
 
+- **serde_json 1.0.157** addresses RUSTSEC-2026-0649 and
+  RUSTSEC-2026-0650. The repository has no `RawValue` deserialization
+  path. Login subscription fields deserialize into `serde_json::Value`,
+  and the affected parser branch requires the `raw_value` feature,
+  which the original locked builds did not enable. Downstream builds
+  that enable that feature through Cargo feature unification need a
+  patched resolution. [Exposure review](https://github.com/Praevis-Quant/praevis-thetadata/pull/270)
+- **Parquet 60.2.0** addresses RUSTSEC-2026-0595. Our sink uses neither
+  encrypted Parquet nor Bloom filters, so it does not expose Bloom
+  filters through the affected writer. [RustSec advisory](https://rustsec.org/advisories/RUSTSEC-2026-0595.html)
+- **Yanked dependencies:** refresh `pin-project-lite` to 0.2.19 and
+  `serde`, `serde_core` and `serde_derive` to 1.0.230 in all three lockfiles.
 - **url 2.5.9** (from 2.5.8, with form_urlencoded 1.2.3), fixing
   RUSTSEC-2026-0592: `Url::origin()` overflowed the stack on deeply nested
   `blob:` URLs. Nothing here calls it (neither this project's code nor
   reqwest, the only path to `url`), so `0.1.5` is not affected; the
   libraries' `url = "2"` requirement already admits 2.5.9 for users.
+
+### Other changes
+
+- Credentials files with a missing required line fail immediately (#250).
+- Document exact market-data prices, IEEE 754 conversion, dated vendor
+  behaviours and the Stock PRO probe plan (#254, #261, #264).
+- Run startup comparisons locally and keep the CI startup baseline on
+  pushes to main (#251). Record corpus-download stalls in the fuzz workflow
+  (#256) and correct comments on the Rust toolchain SHA pins (#273).
+- Make emulator and decoder checks reproducible by holding the busy
+  scenario's requests open, exercising the zstd window limit, and building
+  streaming benchmark frames without a content size (#239, #240, #249).
 
 ## [0.1.5] - 2026-11-22
 
