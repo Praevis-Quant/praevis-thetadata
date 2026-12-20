@@ -42,14 +42,14 @@ package name, and builds the `praevis-thetadata` executable. Cargo places build 
 the shared root `target/` directory; that does not make the CLI a root package.
 The selected naming and compatibility boundaries are recorded in
 [the naming decision](docs/project-naming.md). The packages are released
-together on crates.io; the latest is **`0.1.5`**: `0.1.0`, the first
-supported release, with requests by name (`dispatch`), planner fixes,
-dependency updates and the vendor package's 1.0.18 as the compatibility
-baseline ([declared surface](docs/releases.md#010-scope-record-user-2026-11-12)).
+together on crates.io. The latest is **`0.1.6`**, with query error scope,
+opt-in retries for eligible historical reads, and security and reliability
+fixes. The vendor package's 1.0.18 remains the compatibility baseline.
+[Release notes](docs/releases/v0.1.6.md) · [Declared surface](docs/releases.md#010-scope-record-user-2026-11-12).
 - **Supported:** auth, core, arrow (with the Parquet sink), the client's
   `query()`, `job()`, `RequestOptions`, generated endpoints and `dispatch`, the CLI and
-  the Python package. The library does what one caller asks: no retry,
-  scheduler, rate limit or default timeout, as in the vendor package
+  the Python package. The default is one attempt per request. Scheduling, rate limits and timeouts
+  remain caller-controlled
   ([ADR-0021](docs/adr/0021-per-call-library.md)). There is no breaking
   change without a new minor version (`0.2.0`) and release notes.
 - **Not supported:** `praevis-thetadata-stream` is experimental, and
@@ -57,7 +57,7 @@ baseline ([declared surface](docs/releases.md#010-scope-record-user-2026-11-12))
 - **Known gaps** are listed with the release
   ([0.1.0 known gaps](docs/releases.md#known-gaps-shipped-in-010)), among them
   20 vendor wrappers never seen to return data on the test account.
-- **Python:** `praevis-thetadata` `0.1.5` is on PyPI, for Python 3.10 or newer, tested in CI on 3.10-3.13 (`pip install praevis-thetadata`). From
+- **Python:** `praevis-thetadata` `0.1.6` is on PyPI, for Python 3.10 or newer, tested in CI on 3.10-3.13 (`pip install praevis-thetadata`). From
   `0.1.3` there are wheels for Linux (glibc and musl), Windows and macOS,
   each on x86_64 and arm64, and prebuilt CLI executables for the same eight
   platforms, all attached to the GitHub release with `SHA256SUMS` and
