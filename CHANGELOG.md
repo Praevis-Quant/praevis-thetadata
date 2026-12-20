@@ -19,7 +19,7 @@ tracked in [the protocol manifest](crates/praevis-thetadata-proto/schema/manifes
 
 ## [Unreleased]
 
-## [0.1.6] - 2026-12-17
+## [0.1.6] - 2026-12-19
 
 ### Added
 
