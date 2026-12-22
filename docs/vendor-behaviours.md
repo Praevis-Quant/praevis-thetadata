@@ -3,7 +3,7 @@
 These observations concern ThetaData's historical gRPC service. A dated
 observation describes the tested request and client version. It does not
 establish a rule for every symbol, date, interval, or server. The error
-classification and opt-in retry below describe the unreleased client.
+classification and opt-in retry below describe `praevis-thetadata` 0.1.6.
 
 ## Observations
 
@@ -21,6 +21,41 @@ whole day is available or that locally aggregated ticks would match vendor
 bars. Keep the gap visible in the bulk-pull result. A repeated
 `INVALID_ARGUMENT` or `INTERNAL` alone does not establish that a login
 expired.
+
+## ThetaData Support, 2026-12-01
+
+The entries below paraphrase ThetaData Support's reply of 2026-12-01.
+The service observations describe the behaviour Support reported on that
+date. The package and wrapper checks use the `thetadata` 1.0.18 baseline.
+
+- **Transient `no_data`.** Support says a plain `no_data` for a date
+  known to have data can be transient under load and can be retried.
+  The code alone cannot distinguish a transient reply from a genuine
+  coverage gap. When Praevis surfaces a `QueryFailed` with kind
+  `no_data`, the caller decides whether to retry. The library's opt-in
+  policy covers only eligible gRPC `CANCELLED`.
+- **NDX options history.** Support says Nasdaq-100 index options are split
+  between `NDX` and `NDXP`, with most contracts under `NDXP`. Support
+  reports `no_data` for Greeks EOD on both roots before 2026-05-08 because
+  ThetaData's NDX index price history starts on that date. Option History
+  EOD has data for earlier years. Query both roots when the contract
+  universe requires both.
+- **Caller-supplied underlying for snapshots.** Support confirms that
+  Greeks snapshots accept `stock_price` for a caller-supplied underlying
+  price. Comparing the 1.0.18 signatures with the generated Python
+  wrappers and Rust dispatch confirms all nine matching methods expose
+  and forward the optional `stock_price`. The matching methods include
+  `option_snapshot_greeks_implied_volatility` and the regular and binomial
+  variants of `all`, `first_order`, `second_order` and `third_order`. This snapshot parameter does not
+  provide a historical Greeks EOD backfill.
+  [Vendor signatures](research/python-1.0.18-catalog.md) ·
+  [Python wrappers](../crates/praevis-thetadata-py/python/praevis_thetadata/_vendor.py) ·
+  [Rust dispatch](../crates/praevis-thetadata-client/src/dispatch/generated.rs)
+- **Undeclared Python dependency.** Support confirms that `thetadata`
+  1.0.18 imports `dotenv` from `python-dotenv` without declaring
+  `python-dotenv` in its package metadata. The vendor baseline already
+  records the issue and supplies that dependency explicitly.
+  [Baseline requirements](../bench/python-baseline/requirements.in)
 
 ## Official Python behaviour
 
@@ -57,6 +92,7 @@ differences are listed in the [compatibility table](user-guide.md#compatibility-
 | Feature | Vendor default | Our default | Opt-in |
 | --- | --- | --- | --- |
 | Terminal `CANCELLED`, `INTERNAL`, or `INVALID_ARGUMENT` | Propagates `grpc.RpcError`. One wrapper call, with no application-level replay. | Propagates `QueryFailed` with the remote code. No application-level replay. | Bounded retry for eligible `CANCELLED` only. |
+| Terminal `NOT_FOUND` | For the audited `option_history_quote` wrapper, raises `NoDataFoundError`. | A surfaced no-data query error has kind `no_data`. No replay. | Caller decides whether to retry. |
 | Error scope | gRPC status via `RpcError.code()`. No scope attribute. | Existing exception type and `(kind, detail, grpc_code)` args. Adds diagnostic `scope`. | None. Classification does not select a retry or initiate login. |
 | Expired session | Propagates `UNAUTHENTICATED`. No automatic login. | Raises `SessionEnded`, a `QueryFailed`. No automatic login. | Both provide `existing_authorized_client` for explicit sharing. |
 | Aggregate request rejected | Returns the error for the supplied interval. | Surfaces the error without falling back to ticks or a different interval. | Caller explicitly issues a separate tick request. |
@@ -122,3 +158,20 @@ submitted to the transport, including the first. They can be zero when a
 query fails before submission. Without a policy, `Result.attempts` is
 `None` and exceptions have no attempt attribute.
 [Per-call policy](adr/0021-per-call-library.md)
+
+
+### Design note for a possible no-data retry
+
+Keep no-data retry caller-owned until there is evidence that a shared
+policy would recover enough known-covered requests to justify the extra
+calls. The NDX Greeks EOD gap illustrates why `no_data` alone is a poor
+retry selector.
+
+If recurring bulk pulls justify an extension, add a separate opt-in for
+eligible unplanned, collected historical reads that the caller has
+independently established are covered. Match remote `NOT_FOUND` before
+any response data. Keep the same session and request, shared deadline,
+backoff and attempt count. Allow one extra attempt initially. Measure
+recovery, extra requests and tail latency before broadening eligibility.
+Reserve any new policy for the enhanced `query()` call with explicit
+opt-in.
