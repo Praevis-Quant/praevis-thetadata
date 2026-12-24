@@ -941,12 +941,17 @@ mod tests {
             decode(data, &DecodeLimits::default(), None, false).unwrap_err(),
             EodError::Unsupported
         );
-        let mut data = response(Vec::new(), false);
-        data.compression_description.as_mut().unwrap().algo = 99;
-        assert_eq!(
-            decode(data, &DecodeLimits::default(), None, false).unwrap_err(),
-            EodError::Unsupported
-        );
+        for algo in [
+            praevis_thetadata_proto::endpoints::CompressionAlgo::Lz4 as i32,
+            99,
+        ] {
+            let mut data = response(Vec::new(), false);
+            data.compression_description.as_mut().unwrap().algo = algo;
+            assert_eq!(
+                decode(data, &DecodeLimits::default(), None, false).unwrap_err(),
+                EodError::Unsupported
+            );
+        }
     }
     #[test]
     fn a_frame_that_fits_the_output_chunk_needs_no_window() {

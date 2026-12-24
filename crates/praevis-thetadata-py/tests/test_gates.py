@@ -139,6 +139,7 @@ class AliasOverheadGate(unittest.TestCase):
         client = object.__new__(pt.Client)
         object.__setattr__(client, "_native", native)
         object.__setattr__(client, "_dataframe_type", "arrow")
+        object.__setattr__(client, "_timeout", None)
         start, end = "2024-01-02", "2024-01-05"
         self.direct = lambda: pa.table(pt.Result(native.query(
             "stock_history_eod", plan=True, symbol="AAPL", start_date=start, end_date=end)))

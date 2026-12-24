@@ -133,7 +133,7 @@ fn an_explicit_null_clears_an_optional_default() {
 
 #[test]
 fn metadata_describes_every_endpoint_and_matches_what_dispatch_reads() {
-    assert_eq!(ENDPOINTS.len(), 100);
+    assert_eq!(ENDPOINTS.len(), 97);
     for endpoint in ENDPOINTS {
         let rpc = endpoint.rpc;
         let names: Vec<&str> = endpoint.wrapper.into_iter().chain([rpc]).collect();
@@ -186,7 +186,7 @@ fn defaults_are_the_vendor_text_and_descriptor_only_rpcs_stay_unstable() {
     );
     assert_eq!(interval.default_value(), Some(ParamValue::Str("1s".into())));
     let unwrapped: Vec<_> = ENDPOINTS.iter().filter(|e| e.wrapper.is_none()).collect();
-    assert_eq!(unwrapped.len(), 17);
+    assert_eq!(unwrapped.len(), 14);
     for endpoint in unwrapped {
         let rpc = endpoint.name();
         assert_eq!(rpc, endpoint.rpc);
@@ -238,7 +238,7 @@ fn every_typed_default_builds_the_same_request_as_omitting_it() {
             checked += 1;
         }
     }
-    assert_eq!(checked, 583);
+    assert_eq!(checked, 585);
 }
 
 #[test]

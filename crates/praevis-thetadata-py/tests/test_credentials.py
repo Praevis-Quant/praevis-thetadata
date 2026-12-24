@@ -16,6 +16,9 @@ class Recorder:
     def __init__(self, **credentials_and_options):
         self.kwargs = credentials_and_options
 
+    def _share(self, timeout):
+        return Recorder(**self.kwargs)
+
 
 class CredentialOrder(unittest.TestCase):
     def setUp(self):
@@ -78,7 +81,8 @@ class CredentialOrder(unittest.TestCase):
     def test_an_existing_client_shares_its_session_without_logging_in(self):
         first = pt.Client(api_key="k")
         second = pt.Client(existing_authorized_client=first, dataframe_type="pandas")
-        self.assertIs(second._native, first._native)
+        self.assertIsNot(second._native, first._native)
+        self.assertEqual(second._native.kwargs, first._native.kwargs)
         self.assertEqual(second.dataframe_type, "pandas")
         with self.assertRaises(ValueError):
             pt.Client(existing_authorized_client=first, api_key="k")

@@ -1,10 +1,10 @@
 {
-  "source_version": "1.0.18",
+  "source_version": "1.0.19",
   "source_sha256": {
-    "_proto/endpoints_pb2.py": "379104ca0510bc41575a7e7e3763e11c7018a444fdb126f672e497ef0f23a34d",
-    "_proto/v3grpc/endpoints_pb2.py": "11cdd93caa8db12b903cb0883e801c6a043e9171fab42b0feb416c523768ea2a"
+    "_proto/endpoints_pb2.py": "aec3484b98c049e2f2d96494b8ab3dc8cba8e10d8c010f102a22d22945a68e44",
+    "_proto/v3grpc/endpoints_pb2.py": "6357ae85475857a8b4dba1737d91c12303a5947bcb1c30cd0432a2ddad7624db"
   },
-  "descriptor_sha256": "35572458782193a20b112e4b62c9179ca380d6f9dfd919b79494de584a3f5a58",
+  "descriptor_sha256": "45f61a27e132e0d7cbe451e6b7bc2e36684eee472a455538836929fc0891adcf",
   "methods": [
     {
       "rpc": "GetStockListSymbols",
@@ -585,24 +585,6 @@
     {
       "rpc": "GetFutureSnapshotMarketValue",
       "request": ".BetaEndpoints.FutureSnapshotMarketValueRequest",
-      "response": ".Endpoints.ResponseData",
-      "server_streaming": true
-    },
-    {
-      "rpc": "GetFutureFlatFileTradeBbo",
-      "request": ".BetaEndpoints.FutureFlatFileTradeBboRequest",
-      "response": ".Endpoints.ResponseData",
-      "server_streaming": true
-    },
-    {
-      "rpc": "GetFutureFlatFileEod",
-      "request": ".BetaEndpoints.FutureFlatFileEodRequest",
-      "response": ".Endpoints.ResponseData",
-      "server_streaming": true
-    },
-    {
-      "rpc": "GetFutureFlatFileBbo",
-      "request": ".BetaEndpoints.FutureFlatFileBboRequest",
       "response": ".Endpoints.ResponseData",
       "server_streaming": true
     }

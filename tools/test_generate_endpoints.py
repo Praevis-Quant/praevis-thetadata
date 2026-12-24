@@ -64,14 +64,14 @@ class OutputTests(unittest.TestCase):
         rust, doc = gen.generate()
         self.assertEqual(gen.RUST_OUT.read_text(encoding="utf-8"), rust)
         self.assertEqual(gen.DOC_OUT.read_text(encoding="utf-8"), doc)
-        self.assertEqual(rust.count("impl Endpoint for"), 100)
+        self.assertEqual(rust.count("impl Endpoint for"), 97)
         dispatch = gen.generate_client_dispatch()
         self.assertEqual(gen.DISPATCH_OUT.read_text(encoding="utf-8"), dispatch)
         # Every RPC is dispatched once, by RPC name and (when wrapped) vendor name,
         # with its parameters and stability described once each.
-        self.assertEqual(dispatch.count("runner.run(r)"), 100)
-        self.assertEqual(dispatch.count("=> Some(&["), 100)
-        self.assertEqual(dispatch.count("::STABILITY),"), 100)
+        self.assertEqual(dispatch.count("runner.run(r)"), 97)
+        self.assertEqual(dispatch.count("=> Some(&["), 97)
+        self.assertEqual(dispatch.count("::STABILITY),"), 97)
         aliases = gen.generate_vendor_aliases()
         self.assertEqual(gen.VENDOR_OUT.read_text(encoding="utf-8"), aliases)
         self.assertEqual(aliases.count('        return self._vendor("'), 83)

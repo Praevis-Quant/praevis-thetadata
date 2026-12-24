@@ -98,9 +98,9 @@ For dated service observations, including bar rejections, request errors
 and session expiry, see [Vendor behaviours](vendor-behaviours.md).
 
 **The same:**
-- **Methods:** all 83 vendor `ThetaClient` methods, with the vendor 1.0.18
-  names, argument order and defaults (one held back: `option_history_ohlc`'s
-  `expiration` stays a date until `0.2.0`).
+- **Methods:** all 83 vendor `ThetaClient` methods, with the vendor 1.0.19
+  names, argument order and defaults. Praevis keeps its existing date-only
+  `expiration` on `option_history_ohlc`.
 - **Credentials:** the same order (`creds_file`, `api_key`, email and
   password, the environment, `./creds.txt`).
 - **Frames:** `dataframe_type` selects `"polars"` (the default), `"pandas"`
@@ -116,7 +116,8 @@ and session expiry, see [Vendor behaviours](vendor-behaviours.md).
 | No data (`NOT_FOUND`) | `NoDataFoundError` | `QueryFailed` with kind `"no_data"`. An unknown symbol and a range with no trading days are the same category. The service answers both identically (`err-notfound-001`), so check the symbol with `stock_list_symbols` or `index_list_symbols` if you need to know which |
 | Ended session | — | `SessionEnded`, a subclass of `QueryFailed`. No automatic re-login |
 | Long date ranges | Sent as one request | Split within the vendor's limits and merged in order (`plan=True`). `plan=False` sends as given |
-| Timeouts | None: the high-level methods take no timeout ([research](research/thetadata-1.0.12.md#transport-and-errors)) | None by default either (from beta.2). Set `Client(request_timeout=…, idle_timeout=…)` for every call, or `timeout=`/`idle_timeout=` per call on `query`, `batches` and `to_parquet` |
+| Timeouts | `Client(timeout=…)` sets a default, inherited when sharing a session. Each method can override it. | Same timeout API. For a planned call, the timeout applies individually to each RPC, including any strike-list request. The constructor also accepts the legacy `request_timeout` spelling and `idle_timeout`. |
+| Client lifetime | `close()` closes the instance's gRPC channel. | `close()` cancels that handle's requests and releases its transport reference. Other handles sharing the session can keep making requests. |
 | Retry and rate limits | None | None (from beta.2, [ADR-0021](adr/0021-per-call-library.md)). A busy account (`RESOURCE_EXHAUSTED`) raises `QueryFailed` with kind `"busy"`, not retried |
 | Concurrency | The caller's threads; one request per call | A planned call runs its parts at once, up to its `concurrency` (by default the tier's documented limit: FREE 1 to PRO 8). Calls are not coordinated with each other: several at once can exceed the plan |
 | Extras | — | `query`, `batches` (streaming) and `to_parquet` (written from Rust), with per-call `timeout`, `idle_timeout` and `concurrency` |

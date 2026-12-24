@@ -12,7 +12,7 @@
 
 > Independently maintained Rust client libraries for ThetaData services. This project is not affiliated with, sponsored by, or endorsed by Theta Data Inc. “ThetaData” identifies the service with which this software interoperates.
 
-Rust workspace derived from the ThetaData Python package, originally **1.0.12** and now tracking **1.0.18** ([update research](docs/research/thetadata-1.0.13-1.0.17.md), [1.0.18](docs/research/thetadata-1.0.18.md)). The first application is an authentication CLI, backed by an authentication library that other projects can use independently.
+Rust workspace derived from the ThetaData Python package, originally **1.0.12** and now tracking **1.0.19** ([update research](docs/research/thetadata-1.0.13-1.0.17.md), [1.0.19](docs/research/thetadata-1.0.19.md)). The first application is an authentication CLI, backed by an authentication library that other projects can use independently.
 
 See the [auth requirements and ADRs](docs/README.md), [roadmap](docs/ROADMAP.md), [vendor research](docs/research/thetadata-1.0.12.md), and [performance methodology](docs/performance/auth.md). Only authentication is a baselined feature scope; the market-data crates are foundations for later work.
 
@@ -44,7 +44,7 @@ The selected naming and compatibility boundaries are recorded in
 [the naming decision](docs/project-naming.md). The packages are released
 together on crates.io. The latest is **`0.1.6`**, with query error scope,
 opt-in retries for eligible historical reads, and security and reliability
-fixes. The vendor package's 1.0.18 remains the compatibility baseline.
+fixes. Release 0.1.6 tracks the vendor package's 1.0.18.
 [Release notes](docs/releases/v0.1.6.md) · [Declared surface](docs/releases.md#010-scope-record-user-2026-11-12).
 - **Supported:** auth, core, arrow (with the Parquet sink), the client's
   `query()`, `job()`, `RequestOptions`, generated endpoints and `dispatch`, the CLI and
@@ -76,10 +76,10 @@ approves the `crates-io` and then the `pypi` environment
 | --- | --- | --- |
 | `praevis-thetadata-auth` | HTTP authentication, credentials, in-memory sessions; optional (`native-store`) Windows, Linux and macOS session persistence | Supported |
 | `praevis-thetadata-cli` (`praevis-thetadata`) | Credential discovery, `auth` (in memory) or `auth --save`, status and logout | Supported (commands, flags, exit codes, JSON output) |
-| `praevis-thetadata-proto` | Generated protobuf types and gRPC bindings for all 100 RPCs | Unstable (exposes generated tonic types) |
+| `praevis-thetadata-proto` | Generated protobuf types and gRPC bindings for all 97 RPCs | Unstable (exposes generated tonic types) |
 | `praevis-thetadata-core` | Transport-independent prices, timestamps, values, tables | Supported |
 | `praevis-thetadata-arrow` | Exact columnar decoding into Arrow; optional streaming Parquet sink | Supported |
-| `praevis-thetadata-client` | gRPC requests for all 100 RPCs, exact Arrow `query()` and `job()` streams, Parquet output. The Rust heap is bounded by configuration, plus the messages in flight; not total memory | Supported (raw gRPC access unstable) |
+| `praevis-thetadata-client` | gRPC requests for all 97 RPCs, exact Arrow `query()` and `job()` streams, Parquet output. The Rust heap is bounded by configuration, plus the messages in flight; not total memory | Supported (raw gRPC access unstable) |
 | `praevis-thetadata-stream` | Real-time option events from an operator-run Theta Terminal's local WebSocket | Experimental |
 | `praevis-thetadata` (Python, PyPI) | The vendor-named methods plus `query`, `batches` and `to_parquet`, over the client | Supported |
 
@@ -267,7 +267,9 @@ Tests cover API key and email/password request bodies, malformed/rejected authen
 
 ## Protocol provenance
 
-The Python 1.0.18 client exposes **83 methods**; its descriptor includes **100 RPCs**, including seventeen futures methods without Python wrappers (1.0.18 added wrappers for the two corporate-action RPCs; its descriptor is byte-identical to 1.0.17's; 1.0.12 had 80 methods and 82 RPCs). `tools/extract_protocol.py` reads the serialized descriptors using Python AST parsing without executing the vendor package. The recovered descriptor, source hashes, and RPC inventory are in `crates/praevis-thetadata-proto/schema/`.
+The Python 1.0.19 package exposes **83 RPC wrappers**, and its descriptor
+includes **97 RPCs**. Fourteen futures RPCs have generated Rust bindings
+and no vendor Python wrapper. `tools/extract_protocol.py` reads the serialized descriptors using Python AST parsing without executing the vendor package. The recovered descriptor, source hashes, and RPC inventory are in `crates/praevis-thetadata-proto/schema/`.
 
 To regenerate after deliberately updating the bundled package, run `python tools/extract_protocol.py --archive <wheel>` with `google.protobuf` installed. It reads the wheel in memory and refuses any wheel whose hash differs from the reviewed `docs/research/vendor-<version>.json`; `--check` compares instead of writing. Rust builds compile the checked-in descriptor through [tonic-prost-build's descriptor API](https://docs.rs/tonic-prost-build/0.14.6/tonic_prost_build/struct.Builder.html#method.compile_fds). The upstream Apache-2.0 license is retained at `crates/praevis-thetadata-proto/LICENSE.upstream`. The original Python distribution is unchanged.
 

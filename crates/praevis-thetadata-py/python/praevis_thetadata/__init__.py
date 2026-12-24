@@ -150,10 +150,12 @@ class Client(VendorMethods):
     ``dataframe_type`` (``"polars"``, the vendor default, ``"pandas"`` or
     ``"arrow"``) is what the vendor-named methods return.
 
-    **No timeout, retry or rate limit by default, as in the vendor package**
-    (ADR-0021). ``request_timeout=`` and ``idle_timeout=`` (seconds) set
-    deadlines for every call; ``query``, ``batches`` and ``to_parquet`` also
-    take them per call. A busy answer from the service (``RESOURCE_EXHAUSTED``)
+    **No timeout, retry or rate limit by default** (ADR-0021).
+    ``timeout=`` sets a default in seconds, inherited when sharing a session.
+    Each query method accepts a timeout override. A timeout covers the
+    whole response of an RPC and applies individually to each planned part.
+    ``request_timeout`` is the existing constructor spelling. The enhanced
+    methods also accept ``idle_timeout``. A busy answer from the service (``RESOURCE_EXHAUSTED``)
     raises ``QueryFailed`` with kind ``"busy"`` and is not retried.
 
     A planned call runs up to ``concurrency`` parts at once, by default the
@@ -167,11 +169,11 @@ class Client(VendorMethods):
     the first one's requests fail with ``SessionEnded`` (gRPC
     ``UNAUTHENTICATED``). The client neither retries nor logs in again by
     itself. Log in once and share it: ``Client(existing_authorized_client=client,
-    dataframe_type="pandas")`` reuses ``client``'s session and connection, as
-    in the vendor package.
+    dataframe_type="pandas")`` reuses ``client``'s session and connection. Each handle can close its
+    own requests independently.
     """
 
-    __slots__ = ("_native", "_dataframe_type")
+    __slots__ = ("_native", "_dataframe_type", "_timeout")
 
     def __init__(
         self,
@@ -182,6 +184,7 @@ class Client(VendorMethods):
         creds_file: str | os.PathLike[str] | None = None,
         existing_authorized_client: "Client | None" = None,
         dataframe_type: str = "polars",
+        timeout: float | None = None,
         **options: Any,
     ) -> None:
         if dataframe_type not in _DATAFRAME_TYPES:
@@ -190,11 +193,22 @@ class Client(VendorMethods):
             if any(v is not None for v in (api_key, email, password, creds_file)) or options:
                 raise ValueError("existing_authorized_client shares a session: give no credentials or options")
             # Same session and connection; no second login.
-            self._native = existing_authorized_client._native
+            self._native = existing_authorized_client._native._share(timeout)
+            if timeout is None:
+                timeout = existing_authorized_client._timeout
         else:
+            if timeout is not None and options.get("request_timeout") is not None:
+                raise ValueError("give either timeout or request_timeout")
+            if timeout is not None:
+                options["request_timeout"] = timeout
             credentials = _credentials(creds_file, api_key, email, password)
             self._native = _native.Client(**credentials, **options)
         self._dataframe_type = dataframe_type
+        self._timeout = timeout
+
+    def close(self) -> None:
+        """Cancel this handle’s requests and prevent new calls on it."""
+        self._native.close()
 
     @classmethod
     def from_env(cls, **options: Any) -> "Client":
@@ -243,7 +257,7 @@ class Client(VendorMethods):
         gRPC CANCELLED before response data. The result or query exception
         then exposes ``attempts``. By default no retries are attempted."""
         return Result(self._native.query(
-            endpoint, plan=plan, timeout=timeout, idle_timeout=idle_timeout,
+            endpoint, plan=plan, timeout=self._timeout if timeout is None else timeout, idle_timeout=idle_timeout,
             concurrency=concurrency, retry_policy=retry_policy, **params
         ))
 
@@ -260,7 +274,7 @@ class Client(VendorMethods):
     ) -> BatchIterator:
         """Like ``query``, but yields batches as they arrive, with bounded memory."""
         return self._native.batches(
-            endpoint, plan=plan, timeout=timeout, idle_timeout=idle_timeout,
+            endpoint, plan=plan, timeout=self._timeout if timeout is None else timeout, idle_timeout=idle_timeout,
             concurrency=concurrency, **params
         )
 
@@ -291,12 +305,14 @@ class Client(VendorMethods):
         ``concurrency`` are as for ``query``."""
         return self._native.to_parquet(
             endpoint, os.fspath(path), overwrite=overwrite, zstd_level=zstd_level, plan=plan,
-            decimal_statistics=decimal_statistics, timeout=timeout, idle_timeout=idle_timeout,
+            decimal_statistics=decimal_statistics, timeout=self._timeout if timeout is None else timeout, idle_timeout=idle_timeout,
             concurrency=concurrency, **params
         )
 
-    def _vendor(self, name: str, plan: bool, params: dict[str, Any]) -> Any:
-        result = Result(self._native.query(name, plan=plan, **params))
+    def _vendor(self, name: str, plan: bool, timeout: float | None, params: dict[str, Any]) -> Any:
+        result = Result(self._native.query(
+            name, plan=plan, timeout=self._timeout if timeout is None else timeout, **params
+        ))
         if self._dataframe_type == "polars":
             return result.to_polars()
         if self._dataframe_type == "pandas":

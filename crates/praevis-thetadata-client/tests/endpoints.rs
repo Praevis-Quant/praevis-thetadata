@@ -17,9 +17,9 @@ fn date(text: &str) -> NaiveDate {
 
 #[test]
 fn registry_covers_every_descriptor_rpc_once() {
-    assert_eq!(ALL.len(), 100);
+    assert_eq!(ALL.len(), 97);
     let rpcs: BTreeSet<_> = ALL.iter().map(|e| e.rpc).collect();
-    assert_eq!(rpcs.len(), 100, "duplicate RPC");
+    assert_eq!(rpcs.len(), 97, "duplicate RPC");
     let wrappers: Vec<_> = ALL.iter().filter_map(|e| e.python_name).collect();
     assert_eq!(wrappers.len(), 83);
     assert_eq!(
@@ -31,7 +31,7 @@ fn registry_covers_every_descriptor_rpc_once() {
         .iter()
         .filter(|e| e.stability == Stability::Unstable)
         .collect();
-    assert_eq!(unstable.len(), 17);
+    assert_eq!(unstable.len(), 14);
     assert!(unstable.iter().all(|e| e.python_name.is_none()
         && (e.rpc.starts_with("GetFuture") || e.rpc.starts_with("GetCorporateAction"))));
 }
