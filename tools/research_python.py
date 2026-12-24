@@ -221,11 +221,15 @@ def build(files):
             else:
                 entry["bases"] = [ast.unparse(n) for n in node.bases]
             if name == "thetadata/client.py" and qualified.startswith("ThetaClient.") and not node.name.startswith("_"):
-                entry["kind"] = "wrapper"
-                wrapper_ids.append(identifier)
                 calls = [n for n in ast.walk(node) if isinstance(n, ast.Call)]
                 rpc_calls = [n for n in calls if isinstance(n.func, ast.Attribute)
                              and ast.unparse(n.func.value) == "self.stub"]
+                if qualified == "ThetaClient.close":
+                    require(not rpc_calls, f"Unexpected RPC for lifecycle method {qualified}")
+                    entries.append(entry)
+                    continue
+                entry["kind"] = "wrapper"
+                wrapper_ids.append(identifier)
                 require(len(rpc_calls) == 1, f"Ambiguous RPC for {qualified}")
                 require(isinstance(node.body[0], ast.Try) and isinstance(node.body[-1], ast.Try),
                         f"Unrecognized wrapper shape: {qualified}")
