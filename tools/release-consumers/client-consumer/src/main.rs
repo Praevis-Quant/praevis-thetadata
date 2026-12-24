@@ -121,6 +121,6 @@ async fn main() {
         .unwrap();
     assert_eq!(venue.default_value(), Some(ParamValue::Str("nqb".into())));
     println!(
-        "client-consumer: typed EOD validation, 100 generated endpoints, the job planner, the tier's job concurrency and requests by name work from the staged archive"
+        "client-consumer: typed EOD validation, 97 generated endpoints, the job planner, the tier's job concurrency and requests by name work from the staged archive"
     );
 }
