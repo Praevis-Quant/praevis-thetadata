@@ -62,6 +62,19 @@ class UpstreamDeltaTests(unittest.TestCase):
         self.assertEqual(result["unchanged_client_symbols"], [])
         self.assertIn("stock_snapshot_quote", upstream_delta.render_delta(result, "t", "i").decode())
 
+    def test_close_is_inventoried_without_relaxing_rpc_validation(self):
+        close = "\n    def close(self):\n        self.channel.close()\n"
+        with tempfile.TemporaryDirectory() as directory:
+            candidate = upstream_delta.load(*wheel(directory, "1.0.19", OLD + close))
+            inventory = upstream_delta.inventory(candidate)
+            lifecycle = next(e for e in inventory["entries"] if e["name"] == "ThetaClient.close")
+            self.assertEqual(lifecycle["kind"], "function")
+            self.assertEqual(len(inventory["wrapper_ids"]), 1)
+            unexpected = close.replace("close(self)", "unknown(self)")
+            invalid = upstream_delta.load(*wheel(directory, "1.0.19", OLD + unexpected))
+            with self.assertRaisesRegex(ValueError, "Ambiguous RPC for ThetaClient.unknown"):
+                upstream_delta.inventory(invalid)
+
     def test_rejects_unexpected_digest_and_invalid_record(self):
         with tempfile.TemporaryDirectory() as directory:
             path, _ = wheel(directory, "1.0.0", OLD)

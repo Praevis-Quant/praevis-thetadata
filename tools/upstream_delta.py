@@ -49,7 +49,7 @@ BASELINE_INVENTORY = RESEARCH / "python-1.0.12-inventory.json"
 BASELINE_DECISIONS = RESEARCH / "python-1.0.12-dispositions.json"
 ANALYSIS = "thetadata-1.0.13-1.0.17.md"
 # Releases researched after 1.0.17 each have their own hand-written analysis.
-ANALYSIS_BY_VERSION = {"1.0.18": "thetadata-1.0.18.md"}
+ANALYSIS_BY_VERSION = {"1.0.18": "thetadata-1.0.18.md", "1.0.19": "thetadata-1.0.19.md"}
 
 
 def analysis(version):
@@ -532,7 +532,8 @@ def render_catalog(data, artifact, history):
 
 def paths(versions):
     baseline, first, latest = versions[0], versions[1], versions[-1]
-    return {"delta": RESEARCH / f"python-{first}-{latest}-delta.json",
+    record_start = first if baseline == "1.0.12" else baseline
+    return {"delta": RESEARCH / f"python-{record_start}-{latest}-delta.json",
             "cumulative": RESEARCH / f"python-{baseline}-to-{latest}-delta.md",
             "release": {v: RESEARCH / f"python-{v}-delta.md" for v in versions[1:]},
             "inventory": RESEARCH / f"python-{latest}-inventory.json",
@@ -558,21 +559,32 @@ def outputs(record, latest_inventory):
     versions = [record["baseline"]["version"]] + [r["to"] for r in record["releases"]]
     artifact = record["artifacts"][-1]["wheel"]["filename"]
     target = paths(versions)
-    rendered = {target["release"][r["to"]]: render_delta(
-        r, f"Python {r['to']} changes from {r['from']}",
-        f"Exhaustive static delta of the published {r['to']} wheel against {r['from']}. "
-        f"Cumulative view: [{versions[0]} → {versions[-1]}]({target['cumulative'].name}).",
-        analysis_doc=analysis(r["to"]))
-        for r in record["releases"]}
-    rendered[target["cumulative"]] = render_delta(
-        record["cumulative"], f"Python {versions[0]} → {versions[-1]} cumulative changes",
-        f"Single comparison of the {versions[-1]} wheel against the frozen {versions[0]} baseline. "
-        "Per-release records: " + ", ".join(f"[{v}]({target['release'][v].name})" for v in versions[1:]) + ".",
-        record["artifacts"], analysis_doc=analysis(versions[-1]))
+    if len(versions) == 2:
+        rendered = {target["release"][versions[-1]]: render_delta(
+            record["releases"][0], f"Python {versions[-1]} changes from {versions[0]}",
+            "Static comparison of the two reviewed PyPI releases.", record["artifacts"],
+            analysis_doc=analysis(versions[-1]))}
+    else:
+        rendered = {target["release"][r["to"]]: render_delta(
+            r, f"Python {r['to']} changes from {r['from']}",
+            f"Exhaustive static delta of the published {r['to']} wheel against {r['from']}. "
+            f"Cumulative view: [{versions[0]} → {versions[-1]}]({target['cumulative'].name}).",
+            analysis_doc=analysis(r["to"]))
+            for r in record["releases"]}
+        rendered[target["cumulative"]] = render_delta(
+            record["cumulative"], f"Python {versions[0]} → {versions[-1]} cumulative changes",
+            f"Single comparison of the {versions[-1]} wheel against the frozen {versions[0]} baseline. "
+            "Per-release records: " + ", ".join(f"[{v}]({target['release'][v].name})" for v in versions[1:]) + ".",
+            record["artifacts"], analysis_doc=analysis(versions[-1]))
     rendered[target["vendor"]] = encode(vendor_summary(latest_inventory, artifact, record["latest_truthiness_guards"]))
     if not research.evidence(versions[-1])["decisions"].exists():
         rendered[target["catalog"]] = render_catalog(latest_inventory, artifact, record["latest_item_history"])
     return target, rendered
+
+
+def reviewed_baseline(version):
+    """Use a committed inventory as the identity of the comparison baseline."""
+    return json.loads(research.evidence(version)["inventory"].read_text(encoding="utf-8"))
 
 
 def generate(args):
@@ -597,8 +609,8 @@ def generate(args):
         wheels.append(wheel)
         inventories.append(inventory(wheel))
         artifacts.append(artifact)
-    baseline = json.loads(BASELINE_INVENTORY.read_text(encoding="utf-8"))
-    require(inventories[0]["artifact_sha256"] == baseline["artifact_sha256"], "First wheel is not the frozen baseline")
+    baseline = reviewed_baseline(args.versions[0])
+    require(inventories[0]["artifact_sha256"] == baseline["artifact_sha256"], "First wheel does not match the reviewed baseline")
     releases = []
     for i in range(1, len(wheels)):
         release = delta(wheels[i - 1], wheels[i], inventories[i - 1], inventories[i])
@@ -639,8 +651,8 @@ def check():
         versions = [record["baseline"]["version"]] + [r["to"] for r in record["releases"]]
         require([r["from"] for r in record["releases"]] == versions[:-1], f"{path.name}: release chain is broken")
         require([a["version"] for a in record["artifacts"]] == versions, f"{path.name}: artifact list mismatch")
-        require(record["baseline"]["wheel_sha256"] == json.loads(BASELINE_INVENTORY.read_text())["artifact_sha256"],
-                f"{path.name}: baseline is not the frozen 1.0.12 inventory")
+        require(record["baseline"]["wheel_sha256"] == reviewed_baseline(versions[0])["artifact_sha256"],
+                f"{path.name}: baseline does not match the reviewed inventory")
         cumulative = record["cumulative"]
         require((cumulative["from"], cumulative["to"]) == (versions[0], versions[-1]), f"{path.name}: cumulative range")
         target = paths(versions)
