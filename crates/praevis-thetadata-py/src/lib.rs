@@ -18,7 +18,7 @@ use praevis_thetadata_auth::{AuthClient, AuthConfig, Credentials, Environment};
 use praevis_thetadata_client::endpoints::Endpoint;
 use praevis_thetadata_client::{
     ClientConfig, JobStream, ParquetOutputError, QueryError, QueryStream, RequestOptions,
-    RetryPolicy, ThetaClient, plan as plan_parts,
+    RetryPolicy, ThetaClient, Tier, plan as plan_parts,
 };
 use pyo3::create_exception;
 use pyo3::exceptions::{PyException, PyStopIteration, PyTypeError, PyValueError};
@@ -26,6 +26,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyCapsule, PyDict, PyTuple};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
+use tokio::sync::watch;
 
 create_exception!(
     _native,
@@ -193,9 +194,22 @@ fn dispatch<R: Runner>(endpoint: &str, kwargs: Kwargs<'_, '_>, runner: R) -> PyR
     }
 }
 
+/// Share the transport across handles, with a separate cancellation signal for each handle.
+async fn until_closed<T>(
+    mut closed: watch::Receiver<bool>,
+    operation: impl std::future::Future<Output = T>,
+) -> Result<T, QueryError> {
+    tokio::select! {
+        biased;
+        _ = closed.wait_for(|closed| *closed) => Err(QueryError::Cancelled),
+        result = operation => Ok(result),
+    }
+}
+
 struct Collect<'a, 'py> {
     py: Python<'py>,
-    client: &'a ThetaClient,
+    client: ThetaClient,
+    closed: &'a watch::Sender<bool>,
     plan: bool,
     options: RequestOptions,
     retry_policy: Option<RetryPolicy>,
@@ -206,7 +220,8 @@ impl Runner for Collect<'_, '_> {
     where
         E: Endpoint + Clone + Send + Sync + 'static,
     {
-        let client = self.client.clone();
+        let client = self.client;
+        let closed = self.closed.subscribe();
         let plan = self.plan;
         let options = self.options;
         if let Some(policy) = self.retry_policy {
@@ -215,9 +230,15 @@ impl Runner for Collect<'_, '_> {
                     "retry_policy requires plan=False and option_history_quote or stock_history_eod",
                 ));
             }
-            let (batches, attempts) = self.py.detach(move || {
-                runtime().block_on(client.collect_with_retry(&request, options, policy))
-            });
+            let (batches, attempts) = self
+                .py
+                .detach(move || {
+                    runtime().block_on(until_closed(
+                        closed,
+                        client.collect_with_retry(&request, options, policy),
+                    ))
+                })
+                .map_err(query_error)?;
             let batches =
                 batches.map_err(|error| query_error_with_attempts(error, Some(attempts)))?;
             let mut table = Table::new(batches);
@@ -227,14 +248,15 @@ impl Runner for Collect<'_, '_> {
         let batches = self
             .py
             .detach(move || {
-                runtime().block_on(async move {
+                runtime().block_on(until_closed(closed, async move {
                     if plan {
                         client.job_with(&request, options).await?.collect().await
                     } else {
                         client.query_with(&request, options).await?.collect().await
                     }
-                })
+                }))
             })
+            .map_err(query_error)?
             .map_err(query_error)?;
         Ok(Table::new(batches))
     }
@@ -246,7 +268,8 @@ enum Source {
 }
 struct Stream<'a, 'py> {
     py: Python<'py>,
-    client: &'a ThetaClient,
+    client: ThetaClient,
+    closed: &'a watch::Sender<bool>,
     plan: bool,
     options: RequestOptions,
 }
@@ -256,30 +279,46 @@ impl Runner for Stream<'_, '_> {
     where
         E: Endpoint + Clone + Send + Sync + 'static,
     {
-        let client = self.client.clone();
+        let client = self.client;
+        let closed = self.closed.subscribe();
         let plan = self.plan;
         let options = self.options;
         let source = self
             .py
             .detach(move || {
-                runtime().block_on(async move {
+                runtime().block_on(until_closed(closed, async move {
                     Ok::<_, QueryError>(if plan {
                         Source::Job(Box::new(client.job_with(&request, options).await?))
                     } else {
                         Source::Query(Box::new(client.query_with(&request, options).await?))
                     })
-                })
+                }))
             })
+            .map_err(query_error)?
             .map_err(query_error)?;
+        let source = Arc::new(Mutex::new(Some(source)));
+        let idle_source = Arc::downgrade(&source);
+        let mut closed = self.closed.subscribe();
+        let cleanup = runtime().spawn(async move {
+            if closed.wait_for(|closed| *closed).await.is_ok()
+                && let Some(source) = idle_source.upgrade()
+                && let Ok(mut source) = source.lock()
+            {
+                *source = None;
+            }
+        });
         Ok(BatchIterator {
-            source: Mutex::new(Some(source)),
+            source,
+            closed: self.closed.clone(),
+            cleanup,
         })
     }
 }
 
 struct Parquet<'a, 'py> {
     py: Python<'py>,
-    client: &'a ThetaClient,
+    client: ThetaClient,
+    closed: &'a watch::Sender<bool>,
     plan: bool,
     path: String,
     options: ParquetOptions,
@@ -294,21 +333,29 @@ impl Runner for Parquet<'_, '_> {
         let Self {
             py,
             client,
+            closed,
             plan,
             path,
             options,
             request: request_options,
         } = self;
-        let client = client.clone();
+        let mut closed = closed.subscribe();
         let summary = py
             .detach(move || {
                 runtime().block_on(async move {
+                    let opening = closed.clone();
+                    let cancel = async {
+                        let _ = closed.wait_for(|closed| *closed).await;
+                    };
                     if plan {
-                        let job = client.job_with(&request, request_options).await?;
-                        job.to_parquet(&path, options).await
+                        let job = until_closed(opening, client.job_with(&request, request_options))
+                            .await??;
+                        job.to_parquet_until(&path, options, cancel).await
                     } else {
-                        let stream = client.query_with(&request, request_options).await?;
-                        stream.to_parquet(&path, options).await
+                        let stream =
+                            until_closed(opening, client.query_with(&request, request_options))
+                                .await??;
+                        stream.to_parquet_until(&path, options, cancel).await
                     }
                 })
             })
@@ -340,7 +387,27 @@ impl Runner for Describe {
 /// The Python package's `Client` chooses it in the ADR-0020 order.
 #[pyclass(module = "praevis_thetadata._native", frozen)]
 struct Client {
-    inner: ThetaClient,
+    inner: Mutex<Option<ThetaClient>>,
+    tier: Tier,
+    closed: watch::Sender<bool>,
+}
+
+impl Client {
+    fn handle(inner: ThetaClient) -> Self {
+        Self {
+            tier: inner.tier(),
+            inner: Mutex::new(Some(inner)),
+            closed: watch::channel(false).0,
+        }
+    }
+
+    fn open_client(&self) -> PyResult<ThetaClient> {
+        self.inner
+            .lock()
+            .map_err(|_| query_error(QueryError::Configuration))?
+            .clone()
+            .ok_or_else(|| query_error(QueryError::Cancelled))
+    }
 }
 
 #[pymethods]
@@ -429,14 +496,26 @@ impl Client {
                     .map_err(|_| query_error(QueryError::Connection))
             })
         })?;
-        Ok(Self { inner })
+        Ok(Self::handle(inner))
+    }
+
+    fn _share(&self, timeout: Option<f64>) -> PyResult<Self> {
+        request_options(timeout, None, None)?;
+        Ok(Self::handle(self.open_client()?))
+    }
+
+    fn close(&self) {
+        if let Ok(mut inner) = self.inner.lock() {
+            self.closed.send_replace(true);
+            drop(inner.take());
+        }
     }
 
     /// The account's tier from the login response: `"FREE"`, `"VALUE"`,
     /// `"STANDARD"` or `"PRO"` (the highest of its subscriptions).
     #[getter]
     fn tier(&self) -> &'static str {
-        self.inner.tier().name()
+        self.tier.name()
     }
 
     /// The tier's documented concurrent-request limit (FREE 1, VALUE 2,
@@ -444,7 +523,7 @@ impl Client {
     /// client does not coordinate calls with each other.
     #[getter]
     fn default_concurrency(&self) -> usize {
-        self.inner.tier().concurrency()
+        self.tier.concurrency()
     }
 
     /// Run `endpoint` (a vendor name such as `stock_history_eod`, or an RPC
@@ -465,7 +544,8 @@ impl Client {
     ) -> PyResult<Table> {
         let runner = Collect {
             py,
-            client: &self.inner,
+            client: self.open_client()?,
+            closed: &self.closed,
             plan,
             options: request_options(timeout, idle_timeout, concurrency)?,
             retry_policy: retry_policy.map(|policy| policy.0),
@@ -488,7 +568,8 @@ impl Client {
     ) -> PyResult<BatchIterator> {
         let runner = Stream {
             py,
-            client: &self.inner,
+            client: self.open_client()?,
+            closed: &self.closed,
             plan,
             options: request_options(timeout, idle_timeout, concurrency)?,
         };
@@ -517,7 +598,8 @@ impl Client {
     ) -> PyResult<(usize, usize, u64)> {
         let runner = Parquet {
             py,
-            client: &self.inner,
+            client: self.open_client()?,
+            closed: &self.closed,
             plan,
             path,
             options: ParquetOptions::default()
@@ -700,7 +782,15 @@ impl Batch {
 /// waits. A column with no value yet is `Null` in early batches.
 #[pyclass(module = "praevis_thetadata._native", frozen)]
 struct BatchIterator {
-    source: Mutex<Option<Source>>,
+    source: Arc<Mutex<Option<Source>>>,
+    closed: watch::Sender<bool>,
+    cleanup: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for BatchIterator {
+    fn drop(&mut self) {
+        self.cleanup.abort();
+    }
 }
 
 #[pymethods]
@@ -709,6 +799,9 @@ impl BatchIterator {
         slf
     }
     fn __next__(&self, py: Python<'_>) -> PyResult<Batch> {
+        if *self.closed.borrow() {
+            return Err(query_error(QueryError::Cancelled));
+        }
         let taken = self
             .source
             .lock()
@@ -717,21 +810,28 @@ impl BatchIterator {
         let Some(mut source) = taken else {
             return Err(PyStopIteration::new_err(()));
         };
-        let (source, next) = py.detach(move || {
-            runtime().block_on(async move {
-                let next = match &mut source {
-                    Source::Query(stream) => stream.next_batch().await,
-                    Source::Job(job) => job.next_batch().await,
-                };
-                (source, next)
+        let closed = self.closed.subscribe();
+        let (source, next) = py
+            .detach(move || {
+                runtime().block_on(until_closed(closed, async move {
+                    let next = match &mut source {
+                        Source::Query(stream) => stream.next_batch().await,
+                        Source::Job(job) => job.next_batch().await,
+                    };
+                    (source, next)
+                }))
             })
-        });
+            .map_err(query_error)?;
         match next {
             Ok(Some(batch)) => {
-                *self
+                let mut slot = self
                     .source
                     .lock()
-                    .map_err(|_| PyValueError::new_err("iterator poisoned"))? = Some(source);
+                    .map_err(|_| PyValueError::new_err("iterator poisoned"))?;
+                if *self.closed.borrow() {
+                    return Err(query_error(QueryError::Cancelled));
+                }
+                *slot = Some(source);
                 Ok(Batch { batch })
             }
             Ok(None) => Err(PyStopIteration::new_err(())),

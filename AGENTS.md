@@ -8,10 +8,10 @@ this file, not that one.
 
 Praevis ThetaData is an open-source, high-performance Rust replacement for the
 ThetaData Python package, with a thin Python pass-through over it. It is derived
-from the ThetaData Python 1.0.12 distribution and now tracks 1.0.18
+from the ThetaData Python 1.0.12 distribution and now tracks 1.0.19
 (`source_version` in the proto manifest). It provides a reusable authentication
 library, the `praevis-thetadata` CLI with optional (`auth --save`) Windows/Linux
-native session persistence, typed requests for all 100 RPCs, exact Arrow
+native session persistence, typed requests for all 97 RPCs, exact Arrow
 columns, planned jobs, a Parquet sink and the Python package. It does what one
 caller asks: no retry, scheduler, rate limit or default deadline (ADR-0021).
 Authentication is the accepted requirements baseline. None of this is a claim of
@@ -256,11 +256,11 @@ at a time.**
 | --- | --- | --- |
 | `crates/praevis-thetadata-auth` | HTTP authentication, credentials, in-memory sessions; optional `native-store` persistence | Reusable independently of market data; callers own async runtime |
 | `apps/praevis-thetadata-cli` | Argument parsing, credential discovery, auth/status/logout, output and exit codes | Depends on auth, not the market-data client |
-| `crates/praevis-thetadata-proto` | Generated protobuf types and gRPC bindings for 100 RPCs | Generated at build time from the checked-in descriptor |
+| `crates/praevis-thetadata-proto` | Generated protobuf types and gRPC bindings for 97 RPCs | Generated at build time from the checked-in descriptor |
 | `crates/praevis-thetadata-core` | Prices, timestamps, values, tables | Transport-independent data types |
 | `crates/praevis-thetadata-py` | Python bindings (pyo3 abi3, maturin wheel `praevis-thetadata`): a thin pass-through over Arrow | Depends on the client and arrow crates; never published as a crate. Builds without a Python interpreter (abi3); its tests are Python tests |
 | `crates/praevis-thetadata-arrow` | Exact columnar decoding of `ResponseData` into coalesced Arrow batches; optional streaming Parquet sink | Core, proto and arrow-rs (`arrow-array`, `arrow-schema`; `parquet` with only `arrow` and `zstd` behind the `parquet` feature) only; keeps Arrow out of auth, core and proto. Not published yet |
-| `crates/praevis-thetadata-emulator` | Dev-only emulator of the documented interfaces for tests ([ADR-0022](docs/adr/0022-emulator-and-dual-target-scenarios.md)): all 100 RPCs and the login, driven by `schemas.json`, `status.json` and its `model.json`; synthetic values only | `publish = false`; proto plus crates already in the graph; never a dependency of a published crate's normal build |
+| `crates/praevis-thetadata-emulator` | Dev-only emulator of the documented interfaces for tests ([ADR-0022](docs/adr/0022-emulator-and-dual-target-scenarios.md)): all 97 RPCs and the login, driven by `schemas.json`, `status.json` and its `model.json`; synthetic values only | `publish = false`; proto plus crates already in the graph; never a dependency of a published crate's normal build |
 | `crates/praevis-thetadata-client` | gRPC requests, ZSTD decoding, batch streaming | Composes auth, core, and proto; still a foundation |
 
 Keep credential discovery in the CLI. The auth library accepts explicit
@@ -473,8 +473,8 @@ for a newer release or inability to verify. A failure initiates compatibility
 research; it does not authorize silently bumping the baseline. The checker
 does not install or execute the upstream package.
 
-The [current 1.0.18 catalogue](docs/research/python-1.0.18-catalog.md)
-inventories every source module/function, all 83 wrappers and 100 RPCs, protocol
+The [current 1.0.19 catalogue](docs/research/python-1.0.19-catalog.md)
+inventories every source module/function, all 83 wrappers and 97 RPCs, protocol
 fields, and explicit feature dispositions. The [frozen 1.0.12 catalogue](docs/research/python-1.0.12-catalog.md)
 (80 wrappers, 82 RPCs) is preserved alongside it, and the
 [1.0.13–1.0.17 records](docs/research/README.md) document every change.
@@ -490,7 +490,7 @@ one approved exception (2026-11-03, [plan C.1](docs/architecture/performance-pla
 - **Only** the Python baseline harness in `bench/python-baseline/` may run it.
   That harness is outside the Cargo workspace and excluded from packaging, CI,
   tests and `tools/`.
-- It runs `thetadata==1.0.18` from a hash-pinned (`--require-hashes`)
+- It runs `thetadata==1.0.19` from a hash-pinned (`--require-hashes`)
   isolated virtual environment, and only **manually by the Coordinator on the
   user's machine**, with the user's key taken from the environment (never
   written to disk or logs).

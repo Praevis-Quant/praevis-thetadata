@@ -6,11 +6,21 @@ import praevis_thetadata as pt
 
 
 class EndpointTests(unittest.TestCase):
-    def test_every_rpc_is_reachable_and_81_have_vendor_names(self):
+    def test_every_rpc_is_reachable_and_83_have_vendor_names(self):
         names = pt.endpoints()
-        self.assertEqual(len(names), 100)
-        self.assertEqual(len({rpc for _, rpc in names}), 100)
+        self.assertEqual(len(names), 97)
+        self.assertEqual(len({rpc for _, rpc in names}), 97)
         self.assertEqual(sum(1 for vendor, _ in names if vendor), 83)
+
+    def test_flat_file_exclusive_wire_presence(self):
+        for product in ("option", "stock"):
+            name = f"{product}_flat_file_trade_quote"
+            for params in ({}, {"exclusive": False}, {"exclusive": None}):
+                with self.subTest(name=name, params=params):
+                    query, _ = pt.describe(name, date="2026-01-15", **params)
+                    self.assertIn("exclusive: None", query)
+            query, _ = pt.describe(name, date="2026-01-15", exclusive=True)
+            self.assertIn("exclusive: Some(true)", query)
 
     def test_vendor_and_rpc_names_build_the_same_query(self):
         kwargs = dict(symbol="AAPL", start_date=dt.date(2024, 1, 2), end_date="2024-01-05")
@@ -124,7 +134,9 @@ class RequestOptionTests(unittest.TestCase):
                     self.assertEqual(parameters[name].kind, inspect.Parameter.KEYWORD_ONLY)
         # The vendor-named methods keep the vendor's signatures.
         vendor = inspect.signature(pt.Client.stock_history_eod).parameters
-        self.assertFalse({"timeout", "idle_timeout", "concurrency"} & set(vendor))
+        self.assertFalse({"idle_timeout", "concurrency"} & set(vendor))
+        self.assertIsNone(vendor["timeout"].default)
+        self.assertEqual(vendor["timeout"].kind, inspect.Parameter.KEYWORD_ONLY)
 
     def test_options_are_validated_before_any_request(self):
         from praevis_thetadata import _native

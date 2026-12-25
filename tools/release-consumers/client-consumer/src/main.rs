@@ -89,7 +89,7 @@ async fn main() {
     assert!(StockEodRequest::new("AAPL", day(5), day(1)).is_err());
     let _ = ClientConfig::default();
     // Generated endpoints and the job planner, offline.
-    assert_eq!(endpoints::ALL.len(), 100);
+    assert_eq!(endpoints::ALL.len(), 97);
     assert_eq!(StockHistoryEod::RPC, "GetStockHistoryEod");
     let long = StockHistoryEod::new(
         "AAPL",
@@ -104,7 +104,7 @@ async fn main() {
     assert_eq!(ClientConfig::default().request_timeout, None);
     let _: Option<QueryError> = Some(QueryError::Busy);
     // Requests by name, offline.
-    assert_eq!(dispatch::ENDPOINTS.len(), 100);
+    assert_eq!(dispatch::ENDPOINTS.len(), 97);
     let named = Map(vec![
         ("symbol", ParamValue::Str("AAPL".into())),
         ("start_date", ParamValue::Str("2022-01-01".into())),
@@ -121,6 +121,6 @@ async fn main() {
         .unwrap();
     assert_eq!(venue.default_value(), Some(ParamValue::Str("nqb".into())));
     println!(
-        "client-consumer: typed EOD validation, 100 generated endpoints, the job planner, the tier's job concurrency and requests by name work from the staged archive"
+        "client-consumer: typed EOD validation, 97 generated endpoints, the job planner, the tier's job concurrency and requests by name work from the staged archive"
     );
 }

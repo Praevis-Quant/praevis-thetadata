@@ -79,9 +79,11 @@ count those parts. `plan=False` sends the request as given
 ([request timing](../../docs/performance/request-timing.md)).
 
 **Vendor-named methods.** All 83 vendor `ThetaClient` methods exist with the
-vendor 1.0.18 signatures (names, order and defaults; checked against the pinned
-inventory), plus a keyword-only `plan`. Each forwards every argument to the
-same native query and returns the client's `dataframe_type`. Differences, by
+vendor 1.0.19 signatures, plus keyword-only `plan`. Each forwards the
+request parameters to the native query and returns the client's
+`dataframe_type`. `timeout` covers the whole response per RPC, including
+each planned part. `Client(timeout=…)` sets an inherited default. `close()`
+cancels this handle's work and leaves other shared-session handles usable. Differences, by
 design: prices stay exact (`decimal128(38, 10)`, Arrow-backed in pandas), and
 timestamps keep their time zone.
 

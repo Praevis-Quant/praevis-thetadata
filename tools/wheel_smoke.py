@@ -9,7 +9,7 @@ import praevis_thetadata as pt
 
 expected = sys.argv[1]
 assert pt.__version__ == expected, (pt.__version__, expected)
-assert len(pt.endpoints()) == 100
+assert len(pt.endpoints()) == 97
 query, parts = pt.describe("stock_history_eod", symbol="AAPL", start_date="2022-01-01", end_date="2024-03-01")
 assert parts == 3 and "AAPL" in query, (query, parts)
 _, parts = pt.describe("option_history_binomial_greeks_eod", symbol="SPY", expiration="*",

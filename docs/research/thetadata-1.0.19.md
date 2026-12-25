@@ -59,7 +59,8 @@ The recovered descriptor SHA-256 changes from
 2. **Protocol and client alignment.** Regenerate against the new descriptor,
    support deadline overrides and inheritance, close each Python handle in
    isolation, and forward `exclusive`. Keep LZ4 negotiation and decoding out
-   of the alignment. Decide deadline semantics for planned splits explicitly.
+   of the alignment. Use a whole-response deadline per RPC, including each planned part and
+   any strike-list request.
    Exercise request signatures, wire presence, cancellation, deadlines before
    headers and between batches, and retry budgets offline and on the emulator.
    Review every drift finding and check the existing compatibility and

@@ -2,7 +2,7 @@
 //! (ADR-0022). Never published.
 //!
 //! It serves, on 127.0.0.1 only:
-//! - **gRPC:** all 100 RPCs of the checked-in descriptor;
+//! - **gRPC:** all 97 RPCs of the checked-in descriptor;
 //! - **the HTTP login,** with the profile's subscription fields;
 //! - **the Terminal's WebSocket `/v1/events` and its REST call**
 //!   ([`terminal`]).
@@ -851,7 +851,7 @@ mod tests {
 
     #[test]
     fn the_descriptor_has_100_rpcs() {
-        assert_eq!(RPCS.len(), 100);
+        assert_eq!(RPCS.len(), 97);
     }
 
     #[test]

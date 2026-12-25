@@ -1,4 +1,4 @@
-"""Vendor-named methods: exact 1.0.18 signatures, every argument forwarded,
+"""Vendor-named methods: exact 1.0.19 signatures, every argument forwarded,
 forwarding defaults identical to omitting them, and dataframe_type (no network)."""
 import ast
 import datetime as dt
@@ -10,7 +10,7 @@ import unittest
 import praevis_thetadata as pt
 from praevis_thetadata import _native
 
-INVENTORY = pathlib.Path(__file__).resolve().parents[3] / "docs/research/python-1.0.18-inventory.json"
+INVENTORY = pathlib.Path(__file__).resolve().parents[3] / "docs/research/python-1.0.19-inventory.json"
 WRAPPERS = [e for e in json.loads(INVENTORY.read_text(encoding="utf-8"))["entries"] if e["kind"] == "wrapper"]
 
 # Realistic values for required parameters, by annotation.
@@ -36,7 +36,8 @@ class Recorder:
     def __init__(self):
         self.calls = []
 
-    def query(self, name, *, plan, **params):
+    def query(self, name, *, plan, timeout, **params):
+        self.timeout = timeout
         self.calls.append((name, plan, params))
         return _native._synthetic(3)
 
@@ -46,6 +47,7 @@ def offline_client(dataframe_type="arrow"):
     recorder = Recorder()
     object.__setattr__(client, "_native", recorder)
     object.__setattr__(client, "_dataframe_type", dataframe_type)
+    object.__setattr__(client, "_timeout", None)
     return client, recorder
 
 
@@ -71,7 +73,8 @@ class VendorSignatures(unittest.TestCase):
                 ours = parameters[1:-1]  # self ... plan
                 self.assertEqual([p.name for p in ours], [p["name"] for p in vendor])
                 for ours_p, vendor_p in zip(ours, vendor):
-                    self.assertEqual(ours_p.kind, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+                    kind = inspect.Parameter.KEYWORD_ONLY if vendor_p["kind"] == "keyword-only" else inspect.Parameter.POSITIONAL_OR_KEYWORD
+                    self.assertEqual(ours_p.kind, kind)
                     expected = inspect.Parameter.empty if vendor_p["default"] is None else vendor_default(vendor_p["default"])
                     self.assertEqual(ours_p.default, expected)
                     annotation = HELD_BACK.get((method, vendor_p["name"]), vendor_p["annotation"])
@@ -84,10 +87,11 @@ class VendorSignatures(unittest.TestCase):
             with self.subTest(method):
                 client, recorder = offline_client()
                 values = required(wrapper)
-                getattr(client, method)(**values)
+                getattr(client, method)(**values, timeout=2.5)
+                self.assertEqual(recorder.timeout, 2.5)
                 name, plan, params = recorder.calls[-1]
                 self.assertEqual((name, plan), (method, True))
-                vendor = [p["name"] for p in wrapper["parameters"] if p["name"] != "self"]
+                vendor = [p["name"] for p in wrapper["parameters"] if p["name"] not in ("self", "timeout")]
                 self.assertEqual(list(params), vendor)
                 for key, value in values.items():
                     self.assertEqual(params[key], value)

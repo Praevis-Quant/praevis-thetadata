@@ -4,11 +4,13 @@ Skipped unless ``PRAEVIS_EMULATOR`` names the built emulator binary
 (``praevis-thetadata-emulator``); CI builds it and sets the variable, so there
 they always run.
 """
+from concurrent.futures import ThreadPoolExecutor
 import os
 import pathlib
 import pickle
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -88,6 +90,60 @@ class NoPolicyTests(unittest.TestCase):
                 service.client.stock_history_eod("SYNTHETIC", "2026-01-15", "2026-01-15")
             self.assertEqual(raised.exception.args[0], "deadline")
 
+
+@unittest.skipUnless(SERVER, "PRAEVIS_EMULATOR is not set")
+class VendorLifecycleTests(unittest.TestCase):
+    def test_timeout_inheritance_and_per_call_override(self):
+        with examples.loopback("delayed", timeout=0.3) as service:
+            inherited = pt.Client(existing_authorized_client=service.client, dataframe_type="arrow")
+            with self.assertRaises(pt.QueryFailed) as raised:
+                inherited.stock_history_eod(**ONE_DAY, plan=False)
+            self.assertEqual(raised.exception.args[0], "deadline")
+            self.assertEqual(len(inherited.stock_history_eod(**ONE_DAY, timeout=4)), 2)
+            override = pt.Client(existing_authorized_client=service.client, timeout=4, dataframe_type="arrow")
+            self.assertEqual(len(override.stock_history_eod(**ONE_DAY)), 2)
+
+    def test_planned_parts_each_get_the_timeout(self):
+        with examples.loopback("delayed") as service:
+            result = service.client.stock_history_eod(
+                "SYNTHETIC", "2024-01-01", "2025-01-03", timeout=2.5,
+            )
+            self.assertEqual(service.requests(), 2)
+            self.assertEqual(len(result), 4)
+
+    def test_timeout_covers_the_stream_after_the_first_batch(self):
+        with examples.loopback("slow") as service:
+            batches = service.client.batches("stock_history_eod", **ONE_DAY, plan=False, timeout=0.5)
+            self.assertGreater(len(next(batches)), 0)
+            with self.assertRaises(pt.QueryFailed) as raised:
+                list(batches)
+            self.assertEqual(raised.exception.args[0], "deadline")
+
+    def test_close_cancels_a_collected_request_waiting_for_headers(self):
+        with examples.loopback("delayed") as service, ThreadPoolExecutor(max_workers=1) as pool:
+            request = pool.submit(service.client.stock_history_eod, **ONE_DAY, plan=False)
+            deadline = time.monotonic() + 1
+            while service.requests() == 0 and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertEqual(service.requests(), 1)
+            service.client.close()
+            with self.assertRaises(pt.QueryFailed) as raised:
+                request.result(timeout=2)
+            self.assertEqual(raised.exception.args[0], "cancelled")
+
+    def test_close_cancels_the_handle_and_leaves_its_sibling_usable(self):
+        with examples.loopback("slow") as service:
+            parent = service.client
+            sibling = pt.Client(existing_authorized_client=parent)
+            batches = parent.batches("stock_history_eod", **ONE_DAY, plan=False)
+            self.assertGreater(len(next(batches)), 0)
+            parent.close()
+            parent.close()
+            for operation in (lambda: next(batches), lambda: parent.stock_history_eod(**ONE_DAY)):
+                with self.assertRaises(pt.QueryFailed) as raised:
+                    operation()
+                self.assertEqual(raised.exception.args[0], "cancelled")
+            self.assertEqual(sibling.query("stock_history_eod", **ONE_DAY).num_rows, 30)
 
 @unittest.skipUnless(SERVER, "PRAEVIS_EMULATOR is not set")
 class RetryPolicyTests(unittest.TestCase):

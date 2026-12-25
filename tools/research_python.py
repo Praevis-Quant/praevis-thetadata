@@ -363,6 +363,7 @@ def decision_key(entry):
     if entry["name"] in {"AuthenticationError", "NoDataFoundError"}:
         return "errors"
     return {"ThetaClient": "construction", "ThetaClient.__init__": "construction",
+            "ThetaClient.close": "construction",
             "ThetaClient._read_creds_from_file": "credential-file", "ThetaClient._convert_response_stream": "conversion",
             "_fmt_time": "date-time", "_fmt_if_date": "date-time"}[entry["name"]]
 
