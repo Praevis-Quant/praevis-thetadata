@@ -131,6 +131,45 @@ class VendorLifecycleTests(unittest.TestCase):
                 request.result(timeout=2)
             self.assertEqual(raised.exception.args[0], "cancelled")
 
+    def test_close_during_to_parquet_removes_partial_output(self):
+        with examples.loopback("slow") as service, tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory) / "result.parquet"
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                request = pool.submit(
+                    service.client.to_parquet, "stock_history_eod", path, plan=False, **ONE_DAY
+                )
+                deadline = time.monotonic() + 3
+                while not any(path.parent.glob("*.partial")):
+                    self.assertFalse(request.done(), "Parquet write finished before cancellation")
+                    self.assertLess(time.monotonic(), deadline, "Parquet write did not create a partial")
+                    time.sleep(0.01)
+                service.client.close()
+                with self.assertRaises(pt.QueryFailed) as raised:
+                    request.result(timeout=3)
+            self.assertEqual(raised.exception.args[0], "cancelled")
+            self.assertFalse(path.exists())
+            self.assertEqual(list(path.parent.glob("*.partial")), [])
+
+    def test_close_releases_stream_slots_held_by_idle_batch_iterators(self):
+        with examples.loopback("slow") as service:
+            parent = service.client
+            sibling = pt.Client(existing_authorized_client=parent)
+            # Keep every lease in the default stream pool alive without polling.
+            idle = [
+                parent.batches("stock_history_eod", plan=False, **ONE_DAY)
+                for _ in range(16)
+            ]
+            with self.assertRaises(pt.QueryFailed) as blocked:
+                sibling.query("stock_history_eod", plan=False, timeout=0.3, **ONE_DAY)
+            self.assertEqual(blocked.exception.args[0], "deadline")
+            self.assertEqual(service.requests(), len(idle))
+
+            parent.close()
+            self.assertEqual(
+                sibling.query("stock_history_eod", plan=False, timeout=5, **ONE_DAY).num_rows, 30
+            )
+            self.assertEqual(service.requests(), len(idle) + 1)
+
     def test_close_cancels_the_handle_and_leaves_its_sibling_usable(self):
         with examples.loopback("slow") as service:
             parent = service.client

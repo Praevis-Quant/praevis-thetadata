@@ -38,6 +38,9 @@ tracked in [the protocol manifest](crates/praevis-thetadata-proto/schema/manifes
   override it. The deadline covers the whole response per RPC.
 - `Client.close()` cancels that handle's active requests and prevents
   further requests on it. Other handles sharing the session remain usable.
+- Rust's `QueryStream::to_parquet_until` and `JobStream::to_parquet_until`
+  accept a cancellation future and clean up partial output when it
+  resolves before EOF.
 - `exclusive` for stock and option trade/quote flat-file queries. The
   optional field is present on the wire when true.
 

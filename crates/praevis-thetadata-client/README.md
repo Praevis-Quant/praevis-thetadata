@@ -1,6 +1,6 @@
 # praevis-thetadata-client
 
-gRPC client for ThetaData market data: generated typed requests for all 100
+gRPC client for ThetaData market data: generated typed requests for all 97
 RPCs, exact Arrow `query()` and `job()` streams, planned jobs and Parquet
 output, plus the typed stock end-of-day (EOD) stream. It reuses a
 session from `praevis-thetadata-auth`.
@@ -15,7 +15,7 @@ session from `praevis-thetadata-auth`.
 > (`raw_client`, `stream_raw`, `RawStream`) stays low-level and unstable. No
 > breaking change without a new minor version and release notes. It is **not** a
 > full port of, or drop-in replacement for, the vendor Python package. The Rust version is
-> independent of the tracked Python compatibility baseline (currently 1.0.18).
+> independent of the tracked Python compatibility baseline (currently 1.0.19).
 
 ## Status and scope
 
@@ -36,7 +36,7 @@ session from `praevis-thetadata-auth`.
   This is **experimental**: synthetic acceptance is extensive, but
   live service semantics are only partly verified.
 - **Query streams** (`ThetaClient::query`, `endpoints::*`, unreleased P1
-  work): any of the 100 generated typed requests, streamed as exact Arrow
+  work): any of the 97 generated typed requests, streamed as exact Arrow
   `RecordBatch`es through the `praevis-thetadata-arrow` decoder. Rows from many
   messages are coalesced, and the first rows are emitted as soon as they
   arrive. A column's Arrow type is fixed by its first value; a column with no
