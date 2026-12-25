@@ -109,3 +109,68 @@ impl JobStream {
         write(path.as_ref(), options, &mut self, cancel).await
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{ClientConfig, ThetaClient, endpoints::StockHistoryEod};
+    use chrono::NaiveDate;
+    use praevis_thetadata_emulator::fixture;
+    use std::future::ready;
+
+    #[tokio::test]
+    async fn ready_cancellation_leaves_no_parquet_output() {
+        let server = fixture::Fixture::start(fixture::Script {
+            messages: vec![Ok(fixture::response(
+                &fixture::table(fixture::Shape::Mixed, 1).0,
+                false,
+            ))],
+            ..Default::default()
+        });
+        let client = ThetaClient::with_session(
+            ClientConfig::default()
+                .with_endpoint(Some(server.endpoint.clone()))
+                .with_allow_insecure(true),
+            fixture::session().await,
+        )
+        .await
+        .unwrap();
+        let day = NaiveDate::from_ymd_opt(2026, 1, 15).unwrap();
+        let request = StockHistoryEod::new("SYNTHETIC", day, day);
+        let dir = std::env::temp_dir().join(format!("praevis-ready-cancel-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+
+        let query_result = client
+            .query(&request)
+            .await
+            .unwrap()
+            .to_parquet_until(
+                dir.join("query.parquet"),
+                ParquetOptions::default(),
+                ready(()),
+            )
+            .await;
+        let job_result = client
+            .job(&request)
+            .await
+            .unwrap()
+            .to_parquet_until(
+                dir.join("job.parquet"),
+                ParquetOptions::default(),
+                ready(()),
+            )
+            .await;
+
+        let entries = std::fs::read_dir(&dir).unwrap().count();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(
+            query_result,
+            Err(ParquetOutputError::Query(QueryError::Cancelled))
+        );
+        assert_eq!(
+            job_result,
+            Err(ParquetOutputError::Query(QueryError::Cancelled))
+        );
+        assert_eq!(entries, 0, "no target or partial files remain");
+    }
+}

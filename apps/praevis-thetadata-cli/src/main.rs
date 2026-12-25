@@ -80,7 +80,7 @@ enum Env {
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
-/// Vendor (Python 1.0.12-1.0.17) credential order, ADR-0020 / AUTH-L3-025:
+/// Vendor (Python 1.0.12-1.0.19) credential order, ADR-0020 / AUTH-L3-025:
 /// explicit file, API key, complete email/password pair, then the fallback file
 /// (`THETADATA_CREDENTIALS_FILE`, otherwise `./creds.txt`). An incomplete or blank
 /// pair falls through like Python's; a selected file that fails does not.
