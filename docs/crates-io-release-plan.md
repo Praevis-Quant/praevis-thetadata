@@ -16,6 +16,29 @@ artifacts. Nothing is published by hand, and no tokens are used. `0.1.3`,
 published on 2026-11-16, is the first release through it; `0.1.4`
 followed on 2026-11-19 and `0.1.5` on 2026-11-22.
 
+## 0.2.0 publication checklist
+
+Joey approved the 1.0.19 alignment and the 0.2.0 release scope.
+The release includes seven crates, eight wheels and 35 GitHub assets.
+[Release notes](releases/v0.2.0.md)
+
+1. The Coordinator merges release prep on green CI and confirms push CI
+   and the upstream monitor are green on `main`.
+2. The Coordinator schedules the pre-release live run on the intended
+   release commit with `scripts/live/run.sh --part anytime` and reviews
+   the drift report. Use one live session and avoid Wednesday 09:00 CT.
+3. After the live run passes, the Coordinator dispatches the Trusted
+   Publishing dry run on `main` and confirms the publish-path check passes.
+4. The Review Agent reviews the full repository and code. Resolve any
+   findings before tagging. If a fix changes the release candidate,
+   verify the final commit under the applicable release gates.
+5. Joey confirms the changelog date matches the planned tag day. If the
+   date changes, merge the one-line correction before tagging. Joey then
+   pushes the annotated `v0.2.0` tag and approves `crates-io`, then `pypi`
+   after the crate checks pass.
+6. After publication, record the registry, checksum and native Verify
+   publication evidence. [Release procedure](releasing.md)
+
 ## Publication record: 0.1.6
 
 Joey created the annotated tag `v0.1.6` (tag object `3a9526804c0d`) on
