@@ -562,13 +562,14 @@ requests, codes and counts only, then the corporate-action rows in
 4. Option OHLC with `expiration="*"` for one day (through the RPC directly,
    since the 0.1.x wrapper takes a date): answered.
 
-### Option OHLC expiration "*" (0.2.0)
+### Option OHLC expiration "*"
 
 Vendor 1.0.18 widened `option_history_ohlc`'s `expiration` from a date to a
 date or text, so `"*"` asks for every expiration (multi-day requests must
 name one). `0.1.5` holds it back (`HELD_BACK` in `tools/generate_endpoints.py`)
-because `OptionHistoryOhlc.expiration` is a public `NaiveDate` field. In
-`0.2.0`, with the public dates moving to jiff, it becomes `Expiration`:
+because `OptionHistoryOhlc.expiration` is a public `NaiveDate` field. This
+item is outside the 0.2.0 ThetaData 1.0.19 alignment. When the public dates
+move to jiff, it becomes `Expiration`:
 remove the hold-back, regenerate, and note it in the migration guide. The
 planner already sends option OHLC one day per request.
 
@@ -597,7 +598,7 @@ against it still fails CI). Where it is used:
 - **transitively:** arrow-array, parquet and pyo3 depend on it, so it stays
   in the build until they move, whatever this project does.
 
-#### Design note for `0.2.0`: public dates in jiff
+#### Design note: public dates in jiff
 
 - **Types:** `jiff::civil::Date` replaces `chrono::NaiveDate` (request
   dates, `Expiration::Date`, the dispatch `ParamValue::Date`, the re-export),

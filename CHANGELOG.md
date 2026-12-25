@@ -19,6 +19,35 @@ tracked in [the protocol manifest](crates/praevis-thetadata-proto/schema/manifes
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-26
+
+### Changed
+
+- Adopt ThetaData Python 1.0.19 as the compatibility baseline. The protocol
+  now has 97 RPCs and the Python package retains all 83 RPC wrappers.
+- Remove the generated Rust bindings for `GetFutureFlatFileTradeBbo`,
+  `GetFutureFlatFileEod` and `GetFutureFlatFileBbo`, which were removed
+  upstream. Update the release consumers and coverage inventory.
+- Refresh the vendor comparator to 1.0.19. It now declares
+  `python-dotenv` and requires `grpcio>=1.80.0`.
+
+### Added
+
+- All vendor-named Python methods accept keyword-only `timeout`.
+  `Client(timeout=...)` supplies an inheritable default and each call can
+  override it. The deadline covers the whole response per RPC.
+- `Client.close()` cancels that handle's active requests and prevents
+  further requests on it. Other handles sharing the session remain usable.
+- `exclusive` for stock and option trade/quote flat-file queries. The
+  optional field is present on the wire when true.
+
+### Documentation
+
+- Record the vendor's December 1 support guidance for `no_data`, NDX and
+  NDXP history, Greeks snapshot overrides and the 1.0.18 packaging issue.
+- Record verified upstream artifacts and the protocol and wrapper delta.
+  See [the 1.0.19 research record](docs/research/thetadata-1.0.19.md).
+
 ## [0.1.6] - 2026-12-19
 
 ### Added

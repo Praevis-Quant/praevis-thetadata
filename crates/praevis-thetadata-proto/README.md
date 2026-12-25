@@ -36,7 +36,7 @@ Pin the exact version:
 
 ```toml
 [dependencies]
-praevis-thetadata-proto = "=0.1.6"
+praevis-thetadata-proto = "=0.2.0"
 ```
 
 ## Supported platforms
