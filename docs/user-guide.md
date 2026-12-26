@@ -25,10 +25,10 @@ supported and what is not, and lists the
     vendored D-Bus library with the native store.
   - Neither Python nor `protoc` is needed for the Rust crates.
 
-**Distribution.** The crates are on crates.io at version `0.1.6`. Pin the
+**Distribution.** The crates are on crates.io at version `0.2.0`. Pin the
 unstable `praevis-thetadata-proto` and experimental `praevis-thetadata-stream`
-exactly (`=0.1.6`). The Python package is on PyPI as `praevis-thetadata`
-`0.1.6` (`pip install praevis-thetadata`). There are wheels only,
+exactly (`=0.2.0`). The Python package is on PyPI as `praevis-thetadata`
+`0.2.0` (`pip install praevis-thetadata`). There are wheels only,
 no source distribution, for the platforms in the table above. The same
 wheels, prebuilt CLI executables for those platforms, `SHA256SUMS` and a
 build-provenance attestation for each are attached to the GitHub release

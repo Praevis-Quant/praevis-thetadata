@@ -42,22 +42,21 @@ package name, and builds the `praevis-thetadata` executable. Cargo places build 
 the shared root `target/` directory; that does not make the CLI a root package.
 The selected naming and compatibility boundaries are recorded in
 [the naming decision](docs/project-naming.md). The packages are released
-together on crates.io. The latest is **`0.1.6`**, with query error scope,
-opt-in retries for eligible historical reads, and security and reliability
-fixes. Release 0.1.6 tracks the vendor package's 1.0.18.
-[Release notes](docs/releases/v0.1.6.md) · [Declared surface](docs/releases.md#010-scope-record-user-2026-11-12).
+together on crates.io. The latest is **`0.2.0`**, which tracks ThetaData
+Python **1.0.19** and adds Python per-call deadlines and client close.
+[Release notes](docs/releases/v0.2.0.md) · [Declared surface](docs/releases.md#010-scope-record-user-2026-11-12).
 - **Supported:** auth, core, arrow (with the Parquet sink), the client's
   `query()`, `job()`, `RequestOptions`, generated endpoints and `dispatch`, the CLI and
   the Python package. The default is one attempt per request. Scheduling, rate limits and timeouts
   remain caller-controlled
   ([ADR-0021](docs/adr/0021-per-call-library.md)). There is no breaking
-  change without a new minor version (`0.2.0`) and release notes.
+  change without a new minor version and release notes.
 - **Not supported:** `praevis-thetadata-stream` is experimental, and
   `praevis-thetadata-proto` and raw gRPC access are unstable.
 - **Known gaps** are listed with the release
   ([0.1.0 known gaps](docs/releases.md#known-gaps-shipped-in-010)), among them
   20 vendor wrappers never seen to return data on the test account.
-- **Python:** `praevis-thetadata` `0.1.6` is on PyPI, for Python 3.10 or newer, tested in CI on 3.10-3.13 (`pip install praevis-thetadata`). From
+- **Python:** `praevis-thetadata` `0.2.0` is on PyPI, for Python 3.10 or newer, tested in CI on 3.10-3.13 (`pip install praevis-thetadata`). From
   `0.1.3` there are wheels for Linux (glibc and musl), Windows and macOS,
   each on x86_64 and arm64, and prebuilt CLI executables for the same eight
   platforms, all attached to the GitHub release with `SHA256SUMS` and
@@ -67,7 +66,7 @@ fixes. Release 0.1.6 tracks the vendor package's 1.0.18.
 
 Install from crates.io, for example
 `cargo install praevis-thetadata-cli --locked` or
-`praevis-thetadata-auth = "0.1"`. Releases are published only by the
+`praevis-thetadata-auth = "0.2"`. Releases are published only by the
 release workflow, by trusted publishing, after the owner pushes the tag and
 approves the `crates-io` and then the `pypi` environment
 ([releasing](docs/releasing.md)); nothing is published by hand.
@@ -211,7 +210,7 @@ second login ends the first session.
 
 ## Reuse in another Rust project
 
-Add `praevis-thetadata-auth = "0.1"` from crates.io, or a path dependency on `crates/praevis-thetadata-auth`. Authentication is explicit; the library never discovers environment variables or credentials on its own. By default the session lives in memory, as in the vendor Python package: clone it to reuse it within your process ([ADR-0020](docs/adr/0020-in-memory-sessions-and-optional-persistence.md)). The default build has no keyring or D-Bus dependencies.
+Add `praevis-thetadata-auth = "0.2"` from crates.io, or a path dependency on `crates/praevis-thetadata-auth`. Authentication is explicit; the library never discovers environment variables or credentials on its own. By default the session lives in memory, as in the vendor Python package: clone it to reuse it within your process ([ADR-0020](docs/adr/0020-in-memory-sessions-and-optional-persistence.md)). The default build has no keyring or D-Bus dependencies.
 
 ```rust,no_run
 use praevis_thetadata_auth::{AuthClient, AuthConfig, Credentials};
