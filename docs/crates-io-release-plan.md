@@ -16,6 +16,51 @@ artifacts. Nothing is published by hand, and no tokens are used. `0.1.3`,
 published on 2026-11-16, is the first release through it; `0.1.4`
 followed on 2026-11-19 and `0.1.5` on 2026-11-22.
 
+## Publication record: 0.2.0
+
+Joey created the annotated tag `v0.2.0` (tag object `f4ffc37bbbb5`) on
+`ae7f35268ca4d71acc54f3fd6f7306d625ec4101`, the merge of #289. The tag
+was created at 02:18:33 UTC on 2026-12-26. Joey approved `crates-io` first
+and `pypi` after the crate checks passed. GitHub published the release
+at 05:40:26 UTC the same day.
+[Release run](https://github.com/Praevis-Quant/praevis-thetadata/actions/runs/51882972724) · [GitHub release](https://github.com/Praevis-Quant/praevis-thetadata/releases/tag/v0.2.0)
+
+- The Coordinator reported that the pre-release live check
+  `pre-020-anytime-001` on `b6e1a83` passed all seven steps with zero
+  drift findings. The full pre-release review found no blockers. Its
+  follow-up changed tests, comments and documentation, so the Coordinator
+  carried the live result forward to `ae7f352`.
+  [Review fixes](https://github.com/Praevis-Quant/praevis-thetadata/pull/289)
+- The Trusted Publishing dry run on `ae7f352` passed on attempt four,
+  including the publish-path check. GitHub cancelled the macOS arm64
+  CLI job on the first three attempts because no runner was assigned.
+  [Successful dry run](https://github.com/Praevis-Quant/praevis-thetadata/actions/runs/51708677972/attempts/4)
+- Trusted Publishing passed on the first tag attempt. All eight native
+  Verify publication jobs passed and uploaded their
+  `publication-proof-0.2.0-<target>` artifacts.
+  [Verification and proof artifacts](https://github.com/Praevis-Quant/praevis-thetadata/actions/runs/51882972724#artifacts)
+- GitHub published 35 assets. All 31 `SHA256SUMS` entries match GitHub's
+  asset digests. The SHA-256 of `SHA256SUMS` is
+  `236a8c5316e3ee81ac5451b6143cb01d2c72d10b01c0e4e1337c78c9436e000c`.
+  The published title and body match the tagged notes apart from trailing
+  whitespace. [GitHub assets](https://github.com/Praevis-Quant/praevis-thetadata/releases/tag/v0.2.0) · [Tagged notes](https://github.com/Praevis-Quant/praevis-thetadata/blob/v0.2.0/docs/releases/v0.2.0.md)
+- PyPI lists eight wheels for 0.2.0. All eight published digests match
+  the release manifest, and all eight wheels are available.
+  [PyPI files](https://pypi.org/project/praevis-thetadata/0.2.0/#files)
+- The seven crate downloads match both the crates.io sparse index and
+  the release manifest. All seven are available.
+  [Publish to crates.io](https://github.com/Praevis-Quant/praevis-thetadata/actions/runs/51882972724/job/160412292257)
+
+| Crate | SHA-256 of the published archive |
+| --- | --- |
+| `praevis-thetadata-proto` | `1c710acb4b8a59f9c9e00b69054195d48e72dd427f9b11e22e187f6470e9fdaa` |
+| `praevis-thetadata-core` | `07e4f172686327d11452ab6e9fa6e2f98dd2124be857666f4d072a9877372e93` |
+| `praevis-thetadata-auth` | `ecfbdbc75896ecba91d831cceeff2f6863482cf3cbdaeda840fdffc61f6c331e` |
+| `praevis-thetadata-arrow` | `d13641b19e71143c0c1681cd1dc055a7d6121a54dc6c4b2f289cd2e6f82739bf` |
+| `praevis-thetadata-client` | `649fd0667efc34408f68d92ffbb46532778ee18b2072f70dc595635345533748` |
+| `praevis-thetadata-cli` | `19583f4626a93ddad5e5d23e7b2b3c4945bfed8610e6be61789c441cb5027a0c` |
+| `praevis-thetadata-stream` | `9ca80ca0f1a95c2ec23b73bc8ef17ccfafbbf1f8d3f0f383f2660dbdb17362fe` |
+
 ## 0.2.0 publication checklist
 
 Joey approved the 1.0.19 alignment and the 0.2.0 release scope.
